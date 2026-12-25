@@ -170,9 +170,9 @@ inline constexpr std::array<Toggle, 20> kToggles{{
     {"rb2_overstrum_keeps_sustain", false, ToggleGroup::kModsGameplay},
     {"rb2_chord_hopos", false, ToggleGroup::kModsGameplay},
     {"rb2_pro_drums", false, ToggleGroup::kModsGameplay},
-    {"rb2_pro_cymbal_yellow", true, ToggleGroup::kModsGameplay, "rb2_pro_drums"},
-    {"rb2_pro_cymbal_blue", true, ToggleGroup::kModsGameplay, "rb2_pro_drums"},
-    {"rb2_pro_cymbal_green", true, ToggleGroup::kModsGameplay, "rb2_pro_drums"},
+    {"rb2_pro_cymbal_yellow", true, ToggleGroup::kModsGameplay, "rb2_pro_drums", ToggleShown::kAlways, true},
+    {"rb2_pro_cymbal_blue", true, ToggleGroup::kModsGameplay, "rb2_pro_drums", ToggleShown::kAlways, true},
+    {"rb2_pro_cymbal_green", true, ToggleGroup::kModsGameplay, "rb2_pro_drums", ToggleShown::kAlways, true},
     {"rb2_skip_intro", false, ToggleGroup::kStart},
 }};
 
