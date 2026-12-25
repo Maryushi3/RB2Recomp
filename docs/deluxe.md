@@ -20,14 +20,26 @@ a restart.
 ## Microphone
 
 See [microphone.md](microphone.md). The title update has a newer microphone library than the disc, which reads through
-APCs of its own. Two faults of the SDK, fixed on its `feat/deluxe` branch, crashed the game a moment after the
-microphone opened:
-- `ObReferenceObject` was a stub, while `ObDereferenceObject` gives a reference back: each read took one away from the
-  reading thread, until it was freed.
-- `XThread::DeliverAPCs` freed the guest's own APCs, which their kernel routine frees.
+APCs of its own and crashed the game a moment after the microphone opened. The SDK's branch `fix/usb-mic-apcs` has the
+two fixes it needs (found in The Beatles: Rock Band): this branch uses it, with one more on top.
+
+That one: `KeInsertQueueApc`, which queues each read's end, did not wake the thread that waits for it. Deluxe keeps two
+reads of 2 ms and slept up to 10 ms between them, so it got 82 % of the recording, and its playback of the singer's
+voice (which mutes itself when it runs away from the recording) was heard 11 % of the time. Now 100 % and 98 %, as the
+disc's game (20 s of a song each).
 
 `src/usb_mic_events.cpp` and the monitor in `src/vocals.cpp` are moved to the new library and class.
 
-Checked with a 196 Hz tone in place of the microphone: 500 reads of 2 ms a second for nine minutes, the pitch arrow
-steady, notes scored. Not confirmed: `rb2_mic_monitor`. The tone was not in the game's sound with it on or off, so
-Deluxe did not play the voice back at all in that test; why is not known.
+Checked with a steady tone in place of the microphone: the pitch arrow steady, notes scored. In the game's sound the
+tone is 40-50 dB above what is around it with `rb2_mic_monitor` on, and not there with it off. Not checked: a person
+singing.
+
+## The launcher
+
+It does not look for updates (`kReleasesApi` is empty): this project's releases are of the disc's game, and an update
+would put that executable in place of this one.
+
+## Songs
+
+Checked with 32 packages (3,377 songs) read in place: they load in about 15 seconds, and Rock Band Network songs are
+unlocked and play (two tried). Deluxe's executable leaves the songs made for Rock Band 3 out of the list by itself.

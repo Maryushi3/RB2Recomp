@@ -80,7 +80,9 @@ inline constexpr int kFrameHeight = GAME_FRAME_HEIGHT;
 // does not look for updates (a private repository), and its Updates page only shows the version. Once the repository
 // is public: "https://api.github.com/repos/<user>/RB2Recomp/releases?per_page=20" and
 // "https://github.com/<user>/RB2Recomp/releases".
-inline constexpr const char* kReleasesApi = "https://api.github.com/repos/ElGuslml/RB2Recomp/releases?per_page=20";
+// Rock Band 2 Deluxe's build: none. Those releases are of the disc's game: an update would put that executable in place
+// of this one (docs/deluxe.md).
+inline constexpr const char* kReleasesApi = "";
 inline constexpr const char* kReleasesPage = "https://github.com/ElGuslml/RB2Recomp/releases";
 
 // --- The game's own options (a cvar each; empty: the game has no such option, and the launcher no row) ---
