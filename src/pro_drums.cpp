@@ -339,7 +339,8 @@ struct Tile {
   float u, v;
 };
 
-void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile) {
+// A size of 0 leaves nothing of the mesh to see.
+void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile, float size) {
   Call(ctx, base, sub_821FEA58, mesh + kMeshVerts, kVertexCount);
   const uint32_t verts = Load32(base, mesh + kMeshVerts);
   const uint32_t face_count = kSegments + 2 * kSegments * (kRingCount - 1);
@@ -348,7 +349,7 @@ void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile) {
     REXLOG_WARN("[pro drums] no memory for a cymbal's shape");
     return;
   }
-  WriteVertex(base, verts, 0.0f, 0.0f, 1.45f, 0.0f, 0.0f, 1.0f, tile.u + 0.125f, tile.v + 0.11f);
+  WriteVertex(base, verts, 0.0f, 0.0f, 1.45f * size, 0.0f, 0.0f, 1.0f, tile.u + 0.125f, tile.v + 0.11f);
   for (uint32_t ring = 0; ring < kRingCount; ++ring) {
     const Ring& r = kRings[ring];
     for (int s = 0; s < kSegments; ++s) {
@@ -356,8 +357,8 @@ void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile) {
       const float up = std::sqrt(std::max(0.0f, 1.0f - r.slope * r.slope));
       const float u = r.metal ? 0.125f : 0.125f + 0.045f * r.radius * c;
       const float v = r.metal ? 0.229f : 0.11f - 0.07f * r.radius * n;
-      WriteVertex(base, verts + kVertexSize * (1 + ring * kSegments + uint32_t(s)), kRadiusX * r.radius * c,
-                  kRadiusY * r.radius * n, r.z, r.slope * c, r.slope * n, up, tile.u + u, tile.v + v);
+      WriteVertex(base, verts + kVertexSize * (1 + ring * kSegments + uint32_t(s)), size * kRadiusX * r.radius * c,
+                  size * kRadiusY * r.radius * n, size * r.z, r.slope * c, r.slope * n, up, tile.u + u, tile.v + v);
     }
   }
   uint32_t at = faces;
@@ -403,17 +404,20 @@ void ShapeCymbals(PPCContext& ctx, uint8_t* base, uint32_t directory) {
     if (widget == 0) continue;
     const uint32_t object = Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, name));
     if (group != 0 && object != 0) Call(ctx, base, sub_82254930, group - kGroupObject, object);  // once each
-    const uint32_t node = Load32(base, widget + kWidgetMeshes);  // the first mesh: the gem; then its glow
-    const uint32_t mesh = node ? Load32(base, node) : 0;
-    if (mesh == 0) continue;
-    const uint32_t owner = Load32(base, mesh + kMeshOwner);
-    const uint32_t geometry = owner ? owner : mesh;
-    if (Load32(base, geometry + kMeshDrawnVerts) == kVertexCount) continue;  // shaped before
-    ShapeMesh(ctx, base, geometry, tile);
-    REXLOG_INFO("[pro drums] {}: a cymbal (mesh {:08X}, geometry {:08X})", name, mesh, geometry);
+    // The first mesh is the gem. The next is its glow, bars and a strip made for a rectangle (gold with Overdrive): none
+    // on a cymbal.
+    bool gem = true;
+    for (uint32_t node = Load32(base, widget + kWidgetMeshes); node != 0; node = Load32(base, node + 4), gem = false) {
+      const uint32_t mesh = Load32(base, node);
+      if (mesh == 0) continue;
+      const uint32_t owner = Load32(base, mesh + kMeshOwner);
+      const uint32_t geometry = owner ? owner : mesh;
+      if (Load32(base, geometry + kMeshDrawnVerts) == kVertexCount) continue;  // shaped before
+      ShapeMesh(ctx, base, geometry, tile, gem ? 1.0f : 0.0f);
+      REXLOG_INFO("[pro drums] {}: {} (mesh {:08X}, geometry {:08X})", name, gem ? "a cymbal" : "no glow", mesh, geometry);
+    }
   }
 }
-
 // --- The hits ---
 
 enum class Hit { kEither, kPad, kCymbal };
