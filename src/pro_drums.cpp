@@ -249,6 +249,7 @@ void FlipDisco(uint8_t* base, uint32_t song, uint32_t difficulty) {
 constexpr uint32_t kWidgetMeshes = 52;  // TrackWidget: a list of {mesh, next}
 constexpr uint32_t kMeshVerts = 216;    // RndMesh: the vertices (80 bytes each), their count
 constexpr uint32_t kMeshFaces = 224;    // a vector of faces, three 16-bit indices each
+constexpr uint32_t kMeshMaterial = 236;  // a reference to its material
 constexpr uint32_t kMeshOwner = 268;    // the mesh whose geometry it draws
 constexpr uint32_t kMeshDrawnVerts = 316;  // DxMesh: the vertices in its buffer
 constexpr uint32_t kMeshRepeatIndices = 332;  // the indices a draw of many copies reads, made from the faces at its first
@@ -269,7 +270,6 @@ constexpr Ring kRings[] = {
     {0.93f, 0.60f, 0.35f, true},  {1.00f, 0.52f, 0.60f, true},  {1.00f, 0.30f, 0.98f, true},
 };
 constexpr uint32_t kRingCount = uint32_t(std::size(kRings));
-constexpr uint32_t kVertexCount = 1 + kRingCount * kSegments;
 constexpr float kRadiusX = 2.20f, kRadiusY = 1.62f;  // a pad's gem is 2.45 by 1.18
 
 }  // namespace
@@ -292,6 +292,9 @@ REX_EXTERN(sub_822F1B68);  // operator new
 REX_EXTERN(sub_82647300);  // DxMesh::Sync (r3 the mesh, r4 what changed)
 REX_EXTERN(sub_8263EE30);  // vector<D3DResource*>::push_back (r3 the vector, r4 the value's address)
 REX_EXTERN(sub_82490318);  // the JoypadData of a pad
+REX_EXTERN(sub_821FD920);  // a reference (r3) is set to an object (r4)
+REX_EXTERN(sub_8264FFF0);  // DataArray::Execute (r3 the result's node, r4 the command)
+REX_EXTERN(sub_8266D420);  // DataReadString: r3 a script's text -> its DataArray
 REX_EXTERN(sub_82686780);  // a track's tom map: a lane's toms start (r3 the map, r4 the tick, r5 the lane), in order
 REX_EXTERN(sub_826867F8);  // the same: they end
 
@@ -367,34 +370,23 @@ struct Tile {
   float u, v;
 };
 
-// A size of 0 leaves nothing of the mesh to see.
-void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile, float size) {
-  Call(ctx, base, sub_821FEA58, mesh + kMeshVerts, kVertexCount);
-  const uint32_t verts = Load32(base, mesh + kMeshVerts);
-  const uint32_t face_count = kSegments + 2 * kSegments * (kRingCount - 1);
-  const uint32_t faces = Call(ctx, base, sub_822F1B68, face_count * 6);
-  if (verts == 0 || faces == 0 || Load32(base, mesh + kMeshVerts + 4) != kVertexCount) {
-    REXLOG_WARN("[pro drums] no memory for a cymbal's shape");
-    return;
-  }
-  WriteVertex(base, verts, 0.0f, 0.0f, 1.45f * size, 0.0f, 0.0f, 1.0f, tile.u + 0.125f, tile.v + 0.11f);
-  for (uint32_t ring = 0; ring < kRingCount; ++ring) {
-    const Ring& r = kRings[ring];
+// The cymbals' shape without a model of their own.
+rb2::CymbalModel RoundShape(Tile tile) {
+  rb2::CymbalModel model;
+  model.vertices.push_back({{0.0f, 0.0f, 1.45f}, {0.0f, 0.0f, 1.0f}, {tile.u + 0.125f, tile.v + 0.11f}});
+  for (const Ring& r : kRings) {
     for (int s = 0; s < kSegments; ++s) {
       const float angle = 6.2831853f * float(s) / kSegments, c = std::cos(angle), n = std::sin(angle);
       const float up = std::sqrt(std::max(0.0f, 1.0f - r.slope * r.slope));
       const float u = r.metal ? 0.125f : 0.125f + 0.045f * r.radius * c;
       const float v = r.metal ? 0.229f : 0.11f - 0.07f * r.radius * n;
-      WriteVertex(base, verts + kVertexSize * (1 + ring * kSegments + uint32_t(s)), size * kRadiusX * r.radius * c,
-                  size * kRadiusY * r.radius * n, size * r.z, r.slope * c, r.slope * n, up, tile.u + u, tile.v + v);
+      model.vertices.push_back({{kRadiusX * r.radius * c, kRadiusY * r.radius * n, r.z},
+                                {r.slope * c, r.slope * n, up},
+                                {tile.u + u, tile.v + v}});
     }
   }
-  uint32_t at = faces;
   auto face = [&](uint32_t a, uint32_t b, uint32_t c) {
-    for (const uint32_t index : {a, b, c}) {
-      base[at++] = uint8_t(index >> 8);
-      base[at++] = uint8_t(index);
-    }
+    for (const uint32_t index : {a, b, c}) model.indices.push_back(uint16_t(index));
   };
   for (uint32_t s = 0; s < kSegments; ++s) {
     const uint32_t t = (s + 1) % kSegments;
@@ -405,9 +397,30 @@ void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile, float s
       face(inner + s, outer + t, inner + t);
     }
   }
+  return model;
+}
+
+void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, const rb2::CymbalModel& model) {
+  const uint32_t count = uint32_t(model.vertices.size()), size = uint32_t(model.indices.size() * 2);
+  Call(ctx, base, sub_821FEA58, mesh + kMeshVerts, count);
+  const uint32_t verts = Load32(base, mesh + kMeshVerts), faces = Call(ctx, base, sub_822F1B68, size);
+  if (verts == 0 || faces == 0 || Load32(base, mesh + kMeshVerts + 4) != count) {
+    REXLOG_WARN("[pro drums] no memory for a cymbal's shape");
+    return;
+  }
+  for (uint32_t i = 0; i < count; ++i) {
+    const rb2::CymbalVertex& v = model.vertices[i];
+    WriteVertex(base, verts + kVertexSize * i, v.position[0], v.position[1], v.position[2], v.normal[0], v.normal[1],
+                v.normal[2], v.uv[0], v.uv[1]);
+  }
+  uint32_t at = faces;
+  for (const uint16_t index : model.indices) {
+    base[at++] = uint8_t(index >> 8);
+    base[at++] = uint8_t(index);
+  }
   Store32(base, mesh + kMeshFaces, faces);
-  Store32(base, mesh + kMeshFaces + 4, faces + face_count * 6);
-  Store32(base, mesh + kMeshFaces + 8, faces + face_count * 6);
+  Store32(base, mesh + kMeshFaces + 4, faces + size);
+  Store32(base, mesh + kMeshFaces + 8, faces + size);
   if (const uint32_t indices = Load32(base, mesh + kMeshRepeatIndices)) {
     const uint32_t value = ctx.r1.u32 - 0x100;
     Store32(base, value, indices);
@@ -417,17 +430,55 @@ void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile, float s
   Call(ctx, base, sub_82647300, mesh, 0xBF);  // the vertices and the faces, as after loading
 }
 
+uint32_t Parse(PPCContext& ctx, uint8_t* base, std::string_view text) {
+  const uint32_t at = Call(ctx, base, sub_822F1B68, uint32_t(text.size() + 1));
+  if (at == 0) return 0;
+  std::memcpy(base + at, text.data(), text.size());
+  base[at + text.size()] = 0;
+  return Call(ctx, base, sub_8266D420, at);  // kept for good
+}
 
+// The model's own material. The highway owns it and its textures: the game deletes them with the highway, after a song.
+uint32_t CymbalMaterial(PPCContext& ctx, uint8_t* base, uint32_t directory) {
+  static const uint32_t variable = Parse(ctx, base, "$rb2_cymbal_dir");
+  static const uint32_t script = Parse(ctx, base,
+      "{with $rb2_cymbal_dir"
+      " {set $rb2_cymbal_tex {new Tex rb2_cymbal.tex}} {$rb2_cymbal_tex set_bitmap \"GAME:/rb2_cymbal.png\"}"
+      " {set $rb2_cymbal_ems {new Tex rb2_cymbal_ems.tex}} {$rb2_cymbal_ems set_bitmap \"GAME:/rb2_cymbal_ems.png\"}"
+      " {set $rb2_cymbal_norm {new Tex rb2_cymbal_norm.tex}}"
+      " {$rb2_cymbal_norm set_bitmap \"GAME:/rb2_cymbal_norm.png\"}"
+      " {set $rb2_cymbal_mat {new Mat rb2_cymbal.mat}}"
+      " {$rb2_cymbal_mat set diffuse_tex $rb2_cymbal_tex}"
+      " {$rb2_cymbal_mat set emissive_map $rb2_cymbal_ems}"
+      " {$rb2_cymbal_mat set normal_map $rb2_cymbal_norm}"  // the shaders without one do not fit the notes
+      " {$rb2_cymbal_mat set specular_rgb {pack_color 1 1 1}} {$rb2_cymbal_mat set specular_power 50}"
+      " {$rb2_cymbal_mat set blend 3} {$rb2_cymbal_mat set z_mode 1}"
+      " {$rb2_cymbal_mat set use_environ 1} {$rb2_cymbal_mat set prelit 0}}");
+  if (variable == 0 || script == 0) return 0;
+  const uint32_t name = MakeSymbol(ctx, base, "rb2_cymbal.mat");
+  if (const uint32_t material = Call(ctx, base, sub_82659340, directory, name)) return material;
+  // The variable: the highway as an object, its virtual base (found as sub_82384768 does).
+  const uint32_t node = Load32(base, Load32(base, variable));
+  Store32(base, node, directory + Load32(base, Load32(base, directory + 4) + 4) + 4);
+  Store32(base, node + 4, 4);
+  Call(ctx, base, sub_8264FFF0, ctx.r1.u32 - 0x100, Load32(base, Load32(base, script)));
+  const uint32_t material = Call(ctx, base, sub_82659340, directory, name);
+  if (material == 0) REXLOG_WARN("[pro drums] no material for the cymbals");
+  return material;
+}
 void ShapeCymbals(PPCContext& ctx, uint8_t* base, uint32_t directory) {
   constexpr struct {
     const char* widget;
     Tile tile;
-  } kWidgets[] = {{"gem_red_hopo.wid", {0.0f, 0.0f}},    {"gem_yellow_hopo.wid", {0.0f, 0.25f}},
-                  {"gem_blue_hopo.wid", {0.5f, 0.25f}},  {"gem_green_hopo.wid", {0.0f, 0.5f}},
-                  {"star_hopo.wid", {0.5f, 0.5f}},       {"gem_miss_hopo.wid", {0.0f, 0.0f}}};
+    int model;  // of the files' ones
+  } kWidgets[] = {{"gem_red_hopo.wid", {0.0f, 0.0f}, 0},   {"gem_yellow_hopo.wid", {0.0f, 0.25f}, 1},
+                  {"gem_blue_hopo.wid", {0.5f, 0.25f}, 2}, {"gem_green_hopo.wid", {0.0f, 0.5f}, 3},
+                  {"star_hopo.wid", {0.5f, 0.5f}, 4},      {"gem_miss_hopo.wid", {0.0f, 0.0f}, 0}};
+  static const rb2::CymbalModel nothing{{{{}, {0.0f, 0.0f, 1.0f}, {}}}, {0, 0, 0}};
+  const std::vector<rb2::CymbalModel>& models = rb2::CymbalModels();
   // The highway draws one of two groups, the drums' gems or the guitar's, HOPOs among them: the cymbals join the drums'.
   const uint32_t group = Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, "drum_gems.grp"));
-  for (const auto& [name, tile] : kWidgets) {
+  for (const auto& [name, tile, own] : kWidgets) {
     const uint32_t widget = Call(ctx, base, sub_82384768, directory, MakeSymbol(ctx, base, name), 1);
     if (widget == 0) continue;
     const uint32_t object = Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, name));
@@ -440,8 +491,13 @@ void ShapeCymbals(PPCContext& ctx, uint8_t* base, uint32_t directory) {
       if (mesh == 0) continue;
       const uint32_t owner = Load32(base, mesh + kMeshOwner);
       const uint32_t geometry = owner ? owner : mesh;
-      if (Load32(base, geometry + kMeshDrawnVerts) == kVertexCount) continue;  // shaped before
-      ShapeMesh(ctx, base, geometry, tile, gem ? 1.0f : 0.0f);
+      const rb2::CymbalModel model = !gem ? nothing : models.empty() ? RoundShape(tile) : models[size_t(own)];
+      // A mesh that draws another's geometry (a missed gem's) has a material of its own.
+      if (const uint32_t material = gem && !models.empty() ? CymbalMaterial(ctx, base, directory) : 0) {
+        Call(ctx, base, sub_821FD920, mesh + kMeshMaterial, material);
+      }
+      if (Load32(base, geometry + kMeshDrawnVerts) == model.vertices.size()) continue;  // shaped before
+      ShapeMesh(ctx, base, geometry, model);
       REXLOG_INFO("[pro drums] {}: {} (mesh {:08X}, geometry {:08X})", name, gem ? "a cymbal" : "no glow", mesh, geometry);
     }
   }

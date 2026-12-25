@@ -30,6 +30,10 @@ cymbal" and "Green cymbal" (`rb2_pro_cymbal_yellow`, `_blue`, `_green`, on). Cod
   Those put into the folder `pro_drums` of the user data are read when such a song loads
   (`src/pro_drums_charts.cpp`): the tom markers only, so the notes and the scores stay the song's own. A Network song
   without any keeps pads. None come with the recomp.
+- **A model for the cymbals.** With `cymbals.mesh`, `rb2_cymbal.png_xbox`, `rb2_cymbal_ems.png_xbox` and
+  `rb2_cymbal_norm.png_xbox` in the same folder `pro_drums`, the cymbals' notes take that model and those textures
+  (diffuse, emissive, normal map) in place of the plain round shape. The mesh's format is in `src/pro_drums_charts.cpp`.
+  None come with the recomp.
 The game's scripts are not replaced: a few commands of `ui/seldiff.dta` and `ui/song_select.dta` are wrapped as the game
 reads them.
 The settings of the launcher are read once: a change applies at the game's next start.

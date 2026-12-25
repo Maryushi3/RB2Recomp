@@ -58,10 +58,31 @@ void SetUpDeluxeSettings(rex::filesystem::VirtualFileSystem* file_system, const 
 
 REX_EXTERN(__imp__sub_826BE2B8);
 
+namespace {
+
+// The new name in a stack frame of the hook's own, above what the callee may use of its caller's frame.
+void OpenAs(PPCContext& ctx, uint8_t* base, std::string_view name) {
+  const uint64_t sp = ctx.r1.u64;
+  ctx.r1.u64 = sp - 0x100;
+  const uint32_t back_chain = _byteswap_ulong(static_cast<uint32_t>(sp));
+  std::memcpy(base + ctx.r1.u32, &back_chain, sizeof(back_chain));
+  std::memcpy(base + ctx.r1.u32 + 0x80, name.data(), name.size());
+  base[ctx.r1.u32 + 0x80 + name.size()] = 0;
+  ctx.r3.u64 = ctx.r1.u32 + 0x80;
+  __imp__sub_826BE2B8(ctx, base);
+  ctx.r1.u64 = sp;
+}
+
+}  // namespace
+
 // CreateFileA.
 REX_HOOK_RAW(sub_826BE2B8) {
   const char* name = ctx.r3.u32 ? reinterpret_cast<const char*>(base + ctx.r3.u32) : "";
   rb2::NoteSongFileOpened(name);
+  if (const char* own = rb2::ProDrumsFile(name)) {
+    OpenAs(ctx, base, own);
+    return;
+  }
   if (!g_ready || strnlen(name, kGameFile.size() + 1) != kGameFile.size() ||
       !rex::string::utf8_equal_case(std::string_view(name, kGameFile.size()), kGameFile)) {
     __imp__sub_826BE2B8(ctx, base);
@@ -74,16 +95,9 @@ REX_HOOK_RAW(sub_826BE2B8) {
     return;
   }
   REXLOG_INFO("[deluxe] settings {} {}", writes ? "saved to" : "read from", g_host_file.string());
-  // The new name in a stack frame of the hook's own, above what the callee may use of its caller's frame.
-  const uint64_t sp = ctx.r1.u64;
-  ctx.r1.u64 = sp - 0x100;
-  const uint32_t back_chain = _byteswap_ulong(static_cast<uint32_t>(sp));
-  std::memcpy(base + ctx.r1.u32, &back_chain, sizeof(back_chain));
-  std::memcpy(base + ctx.r1.u32 + 0x80, kOwnFile, sizeof(kOwnFile));
-  ctx.r3.u64 = ctx.r1.u32 + 0x80;
-  __imp__sub_826BE2B8(ctx, base);
-  ctx.r1.u64 = sp;
+  OpenAs(ctx, base, kOwnFile);
 }
+
 
 // The branches Deluxe's patches make unconditional (rb2_functions.toml).
 bool RB2AlwaysJumpHook() { return true; }

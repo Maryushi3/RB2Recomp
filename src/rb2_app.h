@@ -90,7 +90,7 @@ class Rb2App : public rex::ReXApp {
     // Deluxe's settings file in the user data folder (src/deluxe.cpp).
     if (runtime()) {
       rb2::SetUpDeluxeSettings(runtime()->file_system(), user_data_root());
-    rb2::SetUpProDrumsCharts(user_data_root());
+    rb2::SetUpProDrumsFiles(runtime()->file_system(), user_data_root());
     }
     // B on the title screen asks whether to quit (src/quit_prompt.cpp).
     rb2::RegisterQuitPrompt();

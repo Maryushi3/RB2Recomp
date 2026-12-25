@@ -1,4 +1,5 @@
-// rb2 - pro drums: the tom markers of songs charted without them (docs/pro-drums.md).
+// rb2 - pro drums: what the user data's folder pro_drums adds (docs/pro-drums.md): the tom markers of songs charted
+// without them, and a model for the cymbals' notes.
 //
 // The Rock Band Network's first songs were charted before Rock Band 3, most without telling cymbals from toms. The
 // community has added the markers since, as song updates of Rock Band 3 Deluxe: <song>_update.mid, whose tracks replace
@@ -7,12 +8,16 @@
 
 #include "pro_drums.h"
 
+#include <rex/filesystem/devices/host_path_device.h>
+#include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
+#include <rex/string.h>
 
 #include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <system_error>
 
@@ -21,14 +26,72 @@ namespace {
 constexpr uintmax_t kLargest = 16u << 20;
 constexpr int32_t kEarly = 5;  // ticks of 480: where the update's notes were moved a little, its markers start late
 
-std::filesystem::path g_folder;
+constexpr char kLink[] = "rb2prodrums:", kDevice[] = "\\Device\\Rb2ProDrumsFiles";
+constexpr struct {
+  std::string_view game;
+  const char* own;
+} kTextures[] = {{"game:\\gen\\rb2_cymbal.png_xbox", "rb2prodrums:\\rb2_cymbal.png_xbox"},
+                 {"game:\\gen\\rb2_cymbal_ems.png_xbox", "rb2prodrums:\\rb2_cymbal_ems.png_xbox"},
+                 {"game:\\gen\\rb2_cymbal_norm.png_xbox", "rb2prodrums:\\rb2_cymbal_norm.png_xbox"}};
+constexpr uint32_t kMostVertices = 1000, kMostFaces = 508;  // up to 43 notes are one draw of at most 65535 indices
 
+std::filesystem::path g_folder;
+std::vector<rb2::CymbalModel> g_models;
+
+// "RB2CYM1\0", then each model: the counts of its vertices and faces, the vertices (8 floats), the faces (3 indices).
+std::vector<rb2::CymbalModel> ReadModels(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  char magic[8] = {};
+  if (!file.read(magic, sizeof(magic)) || std::memcmp(magic, "RB2CYM1", 8) != 0) return {};
+  std::vector<rb2::CymbalModel> models(rb2::kCymbalModels);
+  for (rb2::CymbalModel& model : models) {
+    uint32_t counts[2];
+    if (!file.read(reinterpret_cast<char*>(counts), sizeof(counts)) || counts[0] == 0 || counts[0] > kMostVertices ||
+        counts[1] == 0 || counts[1] > kMostFaces) {
+      return {};
+    }
+    model.vertices.resize(counts[0]);
+    model.indices.resize(counts[1] * 3);
+    file.read(reinterpret_cast<char*>(model.vertices.data()), std::streamsize(counts[0] * sizeof(rb2::CymbalVertex)));
+    file.read(reinterpret_cast<char*>(model.indices.data()), std::streamsize(model.indices.size() * sizeof(uint16_t)));
+    if (!file || std::any_of(model.indices.begin(), model.indices.end(),
+                             [&](uint16_t index) { return index >= counts[0]; })) {
+      return {};
+    }
+  }
+  return models;
+}
 }  // namespace
 
 namespace rb2 {
 
-void SetUpProDrumsCharts(const std::filesystem::path& user_data_root) {
-  if (!user_data_root.empty()) g_folder = user_data_root / "pro_drums";
+void SetUpProDrumsFiles(rex::filesystem::VirtualFileSystem* file_system, const std::filesystem::path& user_data_root) {
+  if (!file_system || user_data_root.empty()) return;
+  const auto folder = user_data_root / "pro_drums";
+  std::error_code error;
+  if (!std::filesystem::is_directory(folder, error)) return;
+  g_folder = folder;
+  for (const char* name : {"rb2_cymbal.png_xbox", "rb2_cymbal_ems.png_xbox", "rb2_cymbal_norm.png_xbox"}) {
+    if (!std::filesystem::exists(folder / name, error)) return;
+  }
+  std::vector<CymbalModel> models = ReadModels(folder / "cymbals.mesh");
+  auto device = std::make_unique<rex::filesystem::HostPathDevice>(kDevice, folder, true);
+  if (models.empty() || !device->Initialize() || !file_system->RegisterDevice(std::move(device))) {
+    REXLOG_WARN("[pro drums] the cymbals' model in {} cannot be used", folder.string());
+    return;
+  }
+  file_system->RegisterSymbolicLink(kLink, kDevice);
+  g_models = std::move(models);
+}
+
+const std::vector<CymbalModel>& CymbalModels() { return g_models; }
+
+const char* ProDrumsFile(std::string_view name) {
+  if (g_models.empty()) return nullptr;
+  for (const auto& texture : kTextures) {
+    if (rex::string::utf8_equal_case(name, texture.game)) return texture.own;
+  }
+  return nullptr;
 }
 
 std::vector<TomMarker> TomMarkers(std::span<const uint8_t> mid) {
