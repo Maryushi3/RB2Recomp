@@ -1,3 +1,5 @@
+> The addresses here are the disc's. For this branch's executable: [deluxe.md](deluxe.md).
+
 # The singer is not heard
 
 **Symptom.** With a microphone chosen in the launcher, a song's vocal track showed, but no pitch arrow appeared and

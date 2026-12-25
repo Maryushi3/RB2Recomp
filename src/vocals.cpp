@@ -23,8 +23,8 @@
 //   1 or more steps a frame) and gives its credit back in frames of the real rate.
 //
 // The monitor (rb2_mic_monitor): the game plays the singer's voice back through its sound (with reverb, local_docs/29):
-// a voice of its own (MicXbox +20, StartPlayback sub_822A5060) loops over a 128 ms ring the microphone writes, and
-// MicXbox::SyncPlayback (sub_822B77E8, every poll) gives it its volume, 0 while the mute byte (+36968) is set (vtable
+// a voice of its own (MicXbox +24, StartPlayback sub_822B6FA8) loops over a 128 ms ring the microphone writes, and
+// MicXbox::SyncPlayback (sub_822B77E8, every poll) gives it its volume, 0 while the mute byte (+15480) is set (vtable
 // [11]; StartPlayback clears it). With speakers a sensitive PC microphone hears it and feeds back. Off, the voice gets
 // volume 0 when it is made (SetVolume sub_822BDC40) and the mute byte before every SyncPlayback: it still runs (the
 // vocal player asks for it), silent. The pitch detection reads its own rings: unchanged.
@@ -151,19 +151,18 @@ REX_HOOK_RAW(sub_829F31A0) {
 }
 
 namespace {
-constexpr uint32_t kMicVoice = 20;    // MicXbox: its playback voice (a 64-byte wrapper), 0 without one
-constexpr uint32_t kMicMute = 36968;  // MicXbox: the monitor's mute byte
+constexpr uint32_t kMicVoice = 24;    // MicXbox: its playback voice (a 64-byte wrapper), 0 without one
+constexpr uint32_t kMicMute = 15480;  // MicXbox: the monitor's mute byte
 }  // namespace
 
-#if 0  // Deluxe: MicXbox is another version there
-REX_EXTERN(__imp__sub_822A5060);
+REX_EXTERN(__imp__sub_822B6FA8);
 REX_EXTERN(__imp__sub_822B77E8);
 REX_EXTERN(sub_822BDC40);
 
 // MicXbox::StartPlayback (r3 = MicXbox): makes the monitor's voice; off, silent from the start.
-REX_HOOK_RAW(sub_822A5060) {
+REX_HOOK_RAW(sub_822B6FA8) {
   const uint32_t mic = ctx.r3.u32;
-  __imp__sub_822A5060(ctx, base);
+  __imp__sub_822B6FA8(ctx, base);
   if (REXCVAR_GET(rb2_mic_monitor)) return;
   base[mic + kMicMute] = 1;
   const uint32_t voice = LoadWord(base, mic + kMicVoice);
@@ -183,7 +182,6 @@ REX_HOOK_RAW(sub_822B77E8) {
   if (!REXCVAR_GET(rb2_mic_monitor)) base[ctx.r3.u32 + kMicMute] = 1;
   __imp__sub_822B77E8(ctx, base);
 }
-#endif
 
 // 0x8261C500 (sub_8261C398, fsubs f13,f13,f0): f0 the energy's smoothing factor this frame (0.3 rising, 0.1 falling).
 void RB2VocalEnergyHook(PPCRegister& f0) {

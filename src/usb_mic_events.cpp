@@ -1,23 +1,19 @@
-// rb2 - the USB microphone library's events cleared as the console clears them (docs/microphone.md).
+// rb2 - the USB microphone library's events cleared as the console clears them (docs/microphone.md), for Deluxe's
+// executable, whose title update has a newer library than the disc's (the disc's one request function, sub_829575D0,
+// is not there).
 //
-// The game reads its USB microphone through the XDK's microphone library (linked in, an older one than the Guitar
-// Heroes'), whose requests all go through sub_829575D0(B = R + 48, R): R is one of 32 request blocks of 88 bytes, used
-// in turn; +0 the caller's XOVERLAPPED, or 0 for a request that waits for its end in place.
-//   - A request with an XOVERLAPPED (the microphone's reads, its sample rate): sub_82957300 takes the XOVERLAPPED's
-//     event (+12) with ObReferenceObjectByHandle into R + 20 and clears it by writing 0 to the KEVENT's SignalState
-//     (+4), as NT's KeClearEvent does; the completion routine sets it (KeSetEvent).
-//   - A request that waits in place (the volume control's requests, the open): the KEVENT at R + 4, initialized in
-//     place the first time and cleared the same way (R + 8 = 0) each time after; the completion sets it and
-//     sub_829571B0 waits for it (KeWaitForSingleObject).
-// The runtime keeps an event's state in its host event, not in the guest's KEVENT, so the writes clear nothing: once
-// set, the event stays set. MicXbox's thread (sub_822A84B8) keeps two reads of two packets (2 ms) outstanding and,
-// for each, waits for the XOVERLAPPED (XGetOverlappedResult, sub_822A7FE8) before it byteswaps the 192 bytes and hands
-// them to the vocalist (MicXbox::AddData, sub_822A7168). After the first read the wait no longer waits: the thread
-// hands over its zeroed buffers about 1,500 times a second, before the microphone fills them, and the singer is never
-// heard (a probe: AddData's first buffer at -6 dBFS, the tone the microphone recorded, then only zeros).
-//
-// The hook clears each request's event through the kernel (KeResetEvent, NtClearEvent, both imported by the game)
-// before the library runs the request; the library's own writes then change nothing.
+// Every request goes through sub_829976B0(r3 = B, r4 = R) (MicDeviceRequest) or sub_829975F8 (the same for
+// RmcDeviceRequest, the wireless microphones). R is one of 16 request blocks of 132 bytes; +0 the caller's XOVERLAPPED,
+// or 0 for a request that waits for its end in place.
+//   - The microphone's reads have an XOVERLAPPED with a completion routine (sub_822BA718, which hands the samples to the
+//     singer and reads again): no event, nothing to clear. The disc's game polled events instead and heard silence.
+//   - A request with an XOVERLAPPED and an event: sub_82996BC8 takes the event into R + 20 and clears it by writing 0
+//     to the KEVENT's SignalState.
+//   - A request that waits in place (the microphone's sample rates and volume): the KEVENT at R + 4, initialized the
+//     first time (R + 32 set) and cleared by writing R + 8 = 0 each time after; sub_82996800 waits for it.
+// The runtime keeps an event's state in its host event, so the writes clear nothing: once a block has been used, a later
+// request on it no longer waits and reads its answer before it has come. The hook clears the event through the kernel
+// (KeResetEvent, NtClearEvent) before the library runs the request; the library's own writes then change nothing.
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -35,7 +31,7 @@ namespace {
 // A request block (R).
 constexpr uint32_t kRequestOverlapped = 0;   // The caller's XOVERLAPPED, 0: the request waits in place.
 constexpr uint32_t kRequestEvent = 4;        // The KEVENT a request that waits in place waits for.
-constexpr uint32_t kRequestEventReady = 40;  // Not 0 once that KEVENT has been initialized.
+constexpr uint32_t kRequestEventReady = 32;  // Not 0 once that KEVENT has been initialized.
 // An XOVERLAPPED.
 constexpr uint32_t kOverlappedEvent = 12;
 constexpr uint32_t kOverlappedRoutine = 16;  // A completion routine (an APC) instead of the event.
@@ -48,30 +44,45 @@ uint32_t LoadWord(const uint8_t* base, uint32_t address) {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_829575D0);
+REX_EXTERN(__imp__sub_829976B0);
+REX_EXTERN(__imp__sub_829975F8);
 REX_EXTERN(__imp__KeResetEvent);
 REX_EXTERN(__imp__NtClearEvent);
 
-// sub_829575D0(r3 = B, r4 = R): one request of the library.
-REX_HOOK_RAW(sub_829575D0) {
-  if (REXCVAR_GET(rb2_usb_mic_events)) {
-    const uint32_t block = ctx.r3.u32;
-    const uint32_t request = ctx.r4.u32;
-    const uint32_t overlapped = LoadWord(base, request + kRequestOverlapped);
-    if (!overlapped) {
-      if (LoadWord(base, request + kRequestEventReady) != 0) {
-        ctx.r3.u64 = request + kRequestEvent;
-        __imp__KeResetEvent(ctx, base);
-      }
-    } else if (LoadWord(base, overlapped + kOverlappedRoutine) == 0) {
-      const uint32_t event = LoadWord(base, overlapped + kOverlappedEvent);
-      if (event) {
-        ctx.r3.u64 = event;
-        __imp__NtClearEvent(ctx, base);
-      }
+namespace {
+
+// Before a request (r3 = B, r4 = R): its event not set.
+void ClearRequestEvent(PPCContext& ctx, uint8_t* base) {
+  if (!REXCVAR_GET(rb2_usb_mic_events)) return;
+  const uint32_t block = ctx.r3.u32;
+  const uint32_t request = ctx.r4.u32;
+  const uint32_t overlapped = LoadWord(base, request + kRequestOverlapped);
+  if (!overlapped) {
+    if (LoadWord(base, request + kRequestEventReady) != 0) {
+      ctx.r3.u64 = request + kRequestEvent;
+      __imp__KeResetEvent(ctx, base);
     }
-    ctx.r3.u64 = block;
-    ctx.r4.u64 = request;
+  } else if (LoadWord(base, overlapped + kOverlappedRoutine) == 0) {
+    const uint32_t event = LoadWord(base, overlapped + kOverlappedEvent);
+    if (event) {
+      ctx.r3.u64 = event;
+      __imp__NtClearEvent(ctx, base);
+    }
   }
-  __imp__sub_829575D0(ctx, base);
+  ctx.r3.u64 = block;
+  ctx.r4.u64 = request;
+}
+
+}  // namespace
+
+// One request to a USB microphone.
+REX_HOOK_RAW(sub_829976B0) {
+  ClearRequestEvent(ctx, base);
+  __imp__sub_829976B0(ctx, base);
+}
+
+// One request to a wireless microphone.
+REX_HOOK_RAW(sub_829975F8) {
+  ClearRequestEvent(ctx, base);
+  __imp__sub_829975F8(ctx, base);
 }
