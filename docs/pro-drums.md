@@ -14,12 +14,20 @@ cymbal" and "Green cymbal" (`rb2_pro_cymbal_yellow`, `_blue`, `_green`, on). Cod
 - **Disco flip.** Where the chart's mix event is `drums<n>d` the hi-hat is on red and the snare on yellow. With the yellow
   cymbal on, the two change places, the hi-hat on the yellow cymbal and the snare on red, and the audio with them. With
   it off they stay as charted. Yellow toms are left alone.
-- **The hits.** An Xbox 360 Rock Band kit reports with each hit a pad (right stick click) or a cymbal (right shoulder; the
-  D-pad's up with yellow, down with blue). A note hit on the wrong one is a miss, as in Rock Band 3
-  (`rb2_pro_drums_strict = false`: both count). Without either signal (the keyboard, a controller, a kit without cymbals)
-  both count. The SDK gives the Wii's and the PlayStation 3's kits the same signals (`sdl_input_driver.cpp`).
+- **The hits.** An Xbox 360 Rock Band kit (and a Santroller adapter) reports with each hit a pad (right stick click) or a
+  cymbal (right shoulder; the D-pad's up with yellow, down with blue). A cymbal's note needs a cymbal's hit, a pad's note
+  one that is not: a hit without either signal (a kit without cymbals, a controller, the keyboard) is a pad's. Whoever
+  has no cymbals turns their switches off, or picks drums (`rb2_pro_drums_strict = false`: both count). The SDK gives the
+  Wii's and the PlayStation 3's kits the same signals (`sdl_input_driver.cpp`).
+- **The choice.** Before the difficulty a drummer is asked "Drums" or "Pro Drums", as a guitarist is asked guitar or
+  bass, and going back asks again (`src/pro_drums_menu.cpp`). The last answer is highlighted, pro drums at first. The
+  head to head modes do not ask: the last answer counts.
+- **The mark.** In the song list, the difficulties below the album's cover say "pro drum" for the songs whose charts have
+  cymbals: Harmonix's, and those of the Rock Band Network's with tom markers, looked up in the packages.
 
-The settings are read when the first song loads: a change applies at the game's next start.
+The game's scripts are not replaced: a few commands of `ui/seldiff.dta` and `ui/song_select.dta` are wrapped as the game
+reads them.
+The settings of the launcher are read once: a change applies at the game's next start.
 
 ## Not covered
 

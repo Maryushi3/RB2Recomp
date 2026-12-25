@@ -12,8 +12,10 @@
 //   red. There the two change places, for the notes and the audio (the event loses its d), as Rock Band 3's pro mode
 //   does; drums<n>dnoflip keeps the notes. Without a yellow cymbal (rb2_pro_cymbal_yellow) they stay as charted. Done once a song's notes are loaded (sub_8267A430 -> sub_82694648);
 // - the hit: a Rock Band kit with cymbals reports with each hit whether it was a pad (XInput's right stick click) or a
-//   cymbal (right shoulder; the D-pad's up is yellow's, down blue's). A note hit on the wrong one is a miss. A kit, a
-//   controller or a keyboard that reports neither plays both kinds with the same button.
+//   cymbal (right shoulder; the D-pad's up is yellow's, down blue's). A note hit on the wrong one is a miss, and a
+//   hit without the cymbal's signal is a pad's: a kit without cymbals cannot play their notes, whose switches are
+//   there for that.
+// Whether a song is played on drums or pro drums is asked in the game's menus (pro_drums_menu.cpp).
 // Songs of the Rock Band Network without a single tom note were charted without them, not with cymbals only: they keep
 // the pads.
 
@@ -41,8 +43,8 @@ REXCVAR_DEFINE_BOOL(rb2_pro_cymbal_yellow, true, "RB2", "Pro drums: the kit has 
 REXCVAR_DEFINE_BOOL(rb2_pro_cymbal_blue, true, "RB2", "Pro drums: the kit has a blue cymbal");
 REXCVAR_DEFINE_BOOL(rb2_pro_cymbal_green, true, "RB2", "Pro drums: the kit has a green cymbal");
 REXCVAR_DEFINE_BOOL(rb2_pro_drums_strict, true, "RB2",
-                    "Pro drums: with a kit that reports its cymbals, a cymbal's note hit on the pad (or a pad's on the "
-                    "cymbal) is a miss; false = both count");
+                    "Pro drums: a cymbal's note needs a hit the kit reports as a cymbal's, and a pad's note one that is "
+                    "not; false = both count");
 
 namespace {
 
@@ -83,7 +85,7 @@ std::string_view Text(const uint8_t* base, uint32_t text) {
 }
 
 struct Settings {
-  bool on;
+  bool on;  // the launcher's switch: pro drums are offered
   bool strict;
   std::array<bool, 5> cymbal;  // by lane
 };
@@ -103,6 +105,9 @@ const Settings& Get() {
   }();
   return settings;
 }
+
+// The song that plays (or loads) is played on pro drums: the player's choice, taken when its notes are loaded.
+std::atomic<bool> g_pro{false};
 
 // The last song's .mid opened came from the Rock Band Network.
 std::atomic<bool> g_network_song{false};
@@ -411,7 +416,7 @@ void ShapeCymbals(PPCContext& ctx, uint8_t* base, uint32_t directory) {
 
 // --- The hits ---
 
-enum class Hit { kUnknown, kPad, kCymbal };
+enum class Hit { kEither, kPad, kCymbal };
 
 // What the pad that is being read reported with this hit, by its own color.
 struct Report {
@@ -427,13 +432,12 @@ constexpr uint32_t kButtonCymbal = 1u << 3, kButtonPad = 1u << 10, kButtonUp = 1
 Hit KindOf(const Report& report, int lane) {
   const int color = report.lefty ? 5 - lane : lane;
   const bool pad = report.buttons & kButtonPad, cymbal = report.buttons & kButtonCymbal;
-  if (pad && !cymbal) return Hit::kPad;
-  if (cymbal && !pad) return Hit::kCymbal;
-  if (!pad && !cymbal) return Hit::kUnknown;
+  if (!cymbal) return Hit::kPad;  // no signal: a kit without cymbals, a controller, the keyboard
+  if (!pad) return Hit::kCymbal;
   const bool up = report.buttons & kButtonUp, down = report.buttons & kButtonDown;
   if (color == kYellow) return up ? Hit::kCymbal : Hit::kPad;
   if (color == kBlue) return down ? Hit::kCymbal : Hit::kPad;
-  return up || down ? Hit::kUnknown : Hit::kCymbal;
+  return up || down ? Hit::kEither : Hit::kCymbal;
 }
 
 thread_local bool t_cymbal_look = false;
@@ -452,7 +456,10 @@ void NoteSongFileOpened(std::string_view name) {
 
 // SongData: a song's file has been read; its lists are completed here, then handed out.
 REX_HOOK_RAW(sub_8267A430) {
-  t_loading_song = Get().on ? ctx.r3.u32 : 0;
+  const bool pro = Get().on && rb2::ProDrumsChosen(base);
+  if (Get().on) REXLOG_INFO("[pro drums] this song: {}", pro ? "pro drums" : "drums");
+  g_pro = pro;
+  t_loading_song = pro ? ctx.r3.u32 : 0;
   __imp__sub_8267A430(ctx, base);
   t_loading_song = 0;
 }
@@ -478,7 +485,7 @@ REX_HOOK_RAW(sub_82A0D0B8) {
 REX_HOOK_RAW(sub_82A21318) {
   const uint32_t rep = ctx.r3.u32, templates = Load32(base, rep), gem = Load32(base, rep + 4);
   bool cymbal = false;
-  if (Get().on && templates != 0 && gem != 0) {
+  if (g_pro && templates != 0 && gem != 0) {
     const uint32_t info = Load32(base, templates + 4);
     if (IsDrums(base, info)) {
       cymbal = IsCymbal(base, CurrentSong(base), Load32(base, info + 12), int32_t(Load32(base, gem + 4)),
@@ -524,7 +531,7 @@ REX_HOOK_RAW(sub_82A0AF10) {
 
 // JoypadController: a button of a pad went down (r3 the controller: +40 its pad, +48 lefty, +52 how).
 REX_HOOK_RAW(sub_826971F0) {
-  if (!Get().on || !Get().strict) {
+  if (!g_pro || !Get().strict) {
     __imp__sub_826971F0(ctx, base);
     return;
   }
@@ -564,6 +571,9 @@ REX_HOOK_RAW(sub_8268B110) {
         TomMask(base, Load32(base, watcher + 68), Load32(base, watcher + 76), 0, marked);
         wrong = marked || !g_network_song.load(std::memory_order_relaxed);
       }
+      REXLOG_DEBUG("[pro drums] lane {}: a {}'s note, a {}'s hit: {}", lane, cymbal ? "cymbal" : "pad",
+                   kind == Hit::kCymbal ? "cymbal" : kind == Hit::kPad ? "pad" : "pad's or cymbal",
+                   wrong ? "miss" : "hit");
       if (wrong) {
         sub_8268B278(ctx, base);
         return;
