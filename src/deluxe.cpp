@@ -8,6 +8,7 @@
 // game's folder as before: settings brought from a console are taken over.
 
 #include "deluxe.h"
+#include "pro_drums.h"
 
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/vfs.h>
@@ -60,6 +61,7 @@ REX_EXTERN(__imp__sub_826BE2B8);
 // CreateFileA.
 REX_HOOK_RAW(sub_826BE2B8) {
   const char* name = ctx.r3.u32 ? reinterpret_cast<const char*>(base + ctx.r3.u32) : "";
+  rb2::NoteSongFileOpened(name);
   if (!g_ready || strnlen(name, kGameFile.size() + 1) != kGameFile.size() ||
       !rex::string::utf8_equal_case(std::string_view(name, kGameFile.size()), kGameFile)) {
     __imp__sub_826BE2B8(ctx, base);

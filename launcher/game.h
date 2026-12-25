@@ -150,9 +150,10 @@ inline constexpr std::array<Language, 0> kLanguages{};
 // docs/guitar-effects.md), on (Gustavo, 2026-11-27). Mods > Highway: the notes at the console's speed whatever the
 // perspective, off as on the console, under the perspective's row (src/highway.cpp, docs/highway.md). Mods > Gameplay
 // (src/gameplay.cpp, docs/gameplay.md; Gustavo, 2026-11-27): no strum limit, the infinite front-end, the hammer-on lock
-// (on, as on the console), an overstrum keeping the sustain, HOPOs on chords. Game > Starting the game: the logos'
+// (on, as on the console), an overstrum keeping the sustain, HOPOs on chords, pro drums and the cymbals the kit has
+// (src/pro_drums.cpp, docs/pro-drums.md), off as on the console. Game > Starting the game: the logos'
 // minimum time and the intro cinematic skipped (src/intro.cpp, docs/intro.md), off as on the console.
-inline constexpr std::array<Toggle, 16> kToggles{{
+inline constexpr std::array<Toggle, 20> kToggles{{
     {"rb2_fx_bloom", true, ToggleGroup::kScreenEffects},
     {"rb2_fx_depth_of_field", true, ToggleGroup::kScreenEffects},
     {"rb2_fx_color", true, ToggleGroup::kScreenEffects},
@@ -168,6 +169,10 @@ inline constexpr std::array<Toggle, 16> kToggles{{
     {"rb2_anti_ghosting", true, ToggleGroup::kModsGameplay},
     {"rb2_overstrum_keeps_sustain", false, ToggleGroup::kModsGameplay},
     {"rb2_chord_hopos", false, ToggleGroup::kModsGameplay},
+    {"rb2_pro_drums", false, ToggleGroup::kModsGameplay},
+    {"rb2_pro_cymbal_yellow", true, ToggleGroup::kModsGameplay, "rb2_pro_drums"},
+    {"rb2_pro_cymbal_blue", true, ToggleGroup::kModsGameplay, "rb2_pro_drums"},
+    {"rb2_pro_cymbal_green", true, ToggleGroup::kModsGameplay, "rb2_pro_drums"},
     {"rb2_skip_intro", false, ToggleGroup::kStart},
 }};
 

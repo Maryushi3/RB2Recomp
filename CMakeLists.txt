@@ -80,6 +80,7 @@ set(RB2_SOURCES
     src/main.cpp
     src/native_x_renderer_rb2.cpp
     src/options.cpp
+    src/pro_drums.cpp
     src/quit_prompt.cpp
     src/screen_fx.cpp
     src/startup.cpp

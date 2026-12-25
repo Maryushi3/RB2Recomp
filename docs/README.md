@@ -25,6 +25,7 @@ Building the game, its configuration and how the SDK is modified: [development.m
 | [gameplay.md](gameplay.md): Mods > Gameplay: no strum limit, the hit window's presets, sustain leniency, infinite front-end, RB2's own margins | Options (`src/gameplay.cpp`) |
 | [quit-prompt.md](quit-prompt.md): B on the title screen asks whether to quit | The SDK's prompt (`src/quit_prompt.cpp`) |
 | [intro.md](intro.md): the logos and the intro cinematic before the title | A launcher switch (`src/intro.cpp`) |
+| [pro-drums.md](pro-drums.md): Mods > Gameplay: cymbals and pads told apart, disco flip | A launcher row (`src/pro_drums.cpp`) |
 | [autoplay.md](autoplay.md): the game plays a part itself | A launcher row (`src/autoplay.cpp`) |
 | [audio-latency.md](audio-latency.md): the sound about 90 ms late (measured) | 4 frames queued; Low latency audio about 21 ms (`src/startup.cpp`) |
 | [dlc.md](dlc.md): the songs of downloadable content | The launcher's DLC page, packages read in place (`launcher/game.h`) |

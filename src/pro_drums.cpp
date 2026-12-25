@@ -1,0 +1,574 @@
+// rb2 - pro drums: cymbals and pads told apart, as in Rock Band 3 (docs/pro-drums.md).
+//
+// The game knows which yellow, blue and green drum notes are toms: PART DRUMS' notes 110-112 (SongParser) fill a map per
+// track (SongData +92, {tick, mask of lanes}), which picks the smashers' hit_drum or hit_cymbal effect and a gem type,
+// "tom", whose widget is the same as "normal"'s in config/track_graphics.dta. With rb2_pro_drums:
+// - the look: a gem's widget is asked for as "%s_hopo" first when the gem is a HOPO, then as "%s" (sub_82A21318, GemRep;
+//   the sets of the drums have no HOPOs). A cymbal asks as a HOPO, and the answer (sub_82A0AF10) is the drum highway's
+//   own, unused HOPO widgets of the same color (star_hopo.wid with Overdrive, gem_miss_hopo.wid once missed). Their
+//   meshes are given the shape of a cymbal, round with a bell, when the drums' highway is set up (sub_82A0D0B8). The
+//   drums have a GemTrackDir of their own ("drum" in track/trackpanel.milo), whose cymbals join its group of drum gems, so the guitar's HOPOs stay as they are;
+// - disco flip: a chart marks with the mix event drums<n>d the sections where the snare is on yellow and the hi-hat on
+//   red. There the two change places, for the notes and the audio (the event loses its d), as Rock Band 3's pro mode
+//   does; drums<n>dnoflip keeps the notes. Without a yellow cymbal (rb2_pro_cymbal_yellow) they stay as charted. Done once a song's notes are loaded (sub_8267A430 -> sub_82694648);
+// - the hit: a Rock Band kit with cymbals reports with each hit whether it was a pad (XInput's right stick click) or a
+//   cymbal (right shoulder; the D-pad's up is yellow's, down blue's). A note hit on the wrong one is a miss. A kit, a
+//   controller or a keyboard that reports neither plays both kinds with the same button.
+// Songs of the Rock Band Network without a single tom note were charted without them, not with cymbals only: they keep
+// the pads.
+
+#include "pro_drums.h"
+
+#include <rex/cvar.h>
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/ppc/context.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+REXCVAR_DEFINE_BOOL(rb2_pro_drums, false, "RB2",
+                    "Pro drums, as in Rock Band 3: the yellow, blue and green cymbals told apart from the pads (their "
+                    "notes round), and disco flip sections played as on a real kit; false = as on the console");
+REXCVAR_DEFINE_BOOL(rb2_pro_cymbal_yellow, true, "RB2", "Pro drums: the kit has a yellow cymbal");
+REXCVAR_DEFINE_BOOL(rb2_pro_cymbal_blue, true, "RB2", "Pro drums: the kit has a blue cymbal");
+REXCVAR_DEFINE_BOOL(rb2_pro_cymbal_green, true, "RB2", "Pro drums: the kit has a green cymbal");
+REXCVAR_DEFINE_BOOL(rb2_pro_drums_strict, true, "RB2",
+                    "Pro drums: with a kit that reports its cymbals, a cymbal's note hit on the pad (or a pad's on the "
+                    "cymbal) is a miss; false = both count");
+
+namespace {
+
+// Deluxe's executable.
+constexpr uint32_t kSongDb = 0x82B5B41C;  // TheSongDB: +4 the SongData
+
+constexpr uint32_t kSongDataTracks = 4;
+constexpr uint32_t kSongDataTomMaps = 92;    // per track: +4 / +8 a vector of {tick, mask}
+constexpr uint32_t kSongDataGemDbs = 104;    // per difficulty: +0 the tracks' gem lists, their vector at +8
+constexpr uint32_t kSongDataMixDbs = 140;    // per difficulty: +0 the tracks' vectors of {tick, String}
+constexpr uint32_t kGemSize = 16;            // GameGem: +4 the tick, +12 the mask of lanes
+constexpr uint32_t kMixSize = 24;            // +0 the tick, +4 a String (+16 its text)
+constexpr uint32_t kMixText = 20;
+
+constexpr int kRed = 1, kYellow = 2, kBlue = 3, kGreen = 4;
+
+uint32_t Load32(const uint8_t* base, uint32_t address) {
+  uint32_t value;
+  std::memcpy(&value, base + address, sizeof(value));
+  return __builtin_bswap32(value);
+}
+
+void Store32(uint8_t* base, uint32_t address, uint32_t value) {
+  value = __builtin_bswap32(value);
+  std::memcpy(base + address, &value, sizeof(value));
+}
+
+void StoreFloat(uint8_t* base, uint32_t address, float value) {
+  uint32_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  Store32(base, address, bits);
+}
+
+std::string_view Text(const uint8_t* base, uint32_t text) {
+  if (text == 0) return {};
+  const char* chars = reinterpret_cast<const char*>(base + text);
+  return std::string_view(chars, strnlen(chars, 64));
+}
+
+struct Settings {
+  bool on;
+  bool strict;
+  std::array<bool, 5> cymbal;  // by lane
+};
+
+const Settings& Get() {
+  static const Settings settings = [] {
+    Settings s{REXCVAR_GET(rb2_pro_drums),
+               REXCVAR_GET(rb2_pro_drums_strict),
+               {false, false, REXCVAR_GET(rb2_pro_cymbal_yellow), REXCVAR_GET(rb2_pro_cymbal_blue),
+                REXCVAR_GET(rb2_pro_cymbal_green)}};
+    if (s.on) {
+      REXLOG_INFO("[pro drums] on: cymbals{}{}{}{}", s.cymbal[kYellow] ? " yellow" : "", s.cymbal[kBlue] ? " blue" : "",
+                  s.cymbal[kGreen] ? " green" : "",
+                  s.cymbal[kYellow] || s.cymbal[kBlue] || s.cymbal[kGreen] ? "" : " none");
+    }
+    return s;
+  }();
+  return settings;
+}
+
+// The last song's .mid opened came from the Rock Band Network.
+std::atomic<bool> g_network_song{false};
+
+int LaneOf(uint8_t mask) {
+  for (int lane = 0; lane < 8; ++lane) {
+    if (mask & (1 << lane)) return lane;
+  }
+  return -1;
+}
+
+// The lanes that are toms at a tick, and whether the track marks any.
+uint32_t TomMask(const uint8_t* base, uint32_t song, uint32_t track, int32_t tick, bool& marked) {
+  marked = false;
+  const uint32_t maps = Load32(base, song + kSongDataTomMaps);
+  const uint32_t map = maps ? Load32(base, maps + 4 * track) : 0;
+  if (map == 0) return 0;
+  const uint32_t begin = Load32(base, map + 4), end = Load32(base, map + 8);
+  if (begin == 0 || end <= begin) return 0;
+  marked = true;
+  uint32_t low = 0, high = (end - begin) / 8;  // the last entry at or before the tick
+  while (low < high) {
+    const uint32_t middle = (low + high) / 2;
+    if (int32_t(Load32(base, begin + 8 * middle)) <= tick) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low == 0 ? 0 : Load32(base, begin + 8 * (low - 1) + 4);
+}
+
+bool IsCymbal(const uint8_t* base, uint32_t song, uint32_t track, int32_t tick, int lane) {
+  if (lane < kYellow || lane > kGreen || !Get().cymbal[lane] || song == 0) return false;
+  if (track >= Load32(base, song + kSongDataTracks)) return false;
+  bool marked;
+  const uint32_t toms = TomMask(base, song, track, tick, marked);
+  if (!marked && g_network_song.load(std::memory_order_relaxed)) return false;
+  return (toms & (1u << lane)) == 0;
+}
+
+uint32_t CurrentSong(const uint8_t* base) {
+  const uint32_t db = Load32(base, kSongDb);
+  return db ? Load32(base, db + 4) : 0;
+}
+
+// A track's info in the track's templates (GemRepTemplate +4): +4 the instrument's Symbol, +12 the track.
+bool IsDrums(const uint8_t* base, uint32_t track_info) {
+  return track_info != 0 && Text(base, Load32(base, track_info + 4)) == "drum";
+}
+
+// --- Disco flip ---
+
+thread_local uint32_t t_loading_song = 0;
+
+void FlipDisco(uint8_t* base, uint32_t song, uint32_t difficulty) {
+  // Without a yellow cymbal the hi-hat stays where the chart has it, on red, and the snare on the yellow pad.
+  if (!Get().cymbal[kYellow]) return;
+  const uint32_t gem_db = Load32(base, Load32(base, song + kSongDataGemDbs) + 4 * difficulty);
+  const uint32_t mix_db = Load32(base, Load32(base, song + kSongDataMixDbs) + 4 * difficulty);
+  if (gem_db == 0 || mix_db == 0) return;
+  const uint32_t tracks = Load32(base, song + kSongDataTracks);
+  for (uint32_t track = 0; track < tracks && track < 64; ++track) {
+    if (4 * track >= Load32(base, mix_db + 4) - Load32(base, mix_db)) break;
+    const uint32_t mixes = Load32(base, Load32(base, mix_db) + 4 * track);
+    const uint32_t list = Load32(base, Load32(base, gem_db) + 4 * track);
+    if (mixes == 0 || list == 0) continue;
+    const uint32_t mix_begin = Load32(base, mixes), mix_end = Load32(base, mixes + 4);
+    struct Section {
+      int32_t from, to;
+    };
+    std::vector<Section> sections;
+    bool flipped = false;
+    for (uint32_t at = mix_begin; at < mix_end; at += kMixSize) {
+      const int32_t tick = int32_t(Load32(base, at));
+      const uint32_t text = Load32(base, at + kMixText);
+      const std::string_view name = Text(base, text);
+      bool flip = false;
+      if (name.starts_with("drums")) {
+        if (name.ends_with("dnoflip")) {
+          // The game has no such mix: its audio is the d one's.
+          base[text + name.size() - 6] = 0;
+        } else if (name.ends_with("d")) {
+          flip = true;
+          base[text + name.size() - 1] = 0;  // the notes on their own lanes: the plain mix
+        }
+      }
+      if (flip != flipped) {
+        if (flip) {
+          sections.push_back({tick, INT32_MAX});
+        } else {
+          sections.back().to = tick;
+        }
+        flipped = flip;
+      }
+    }
+    if (sections.empty()) continue;
+    const uint32_t begin = Load32(base, list + 8), end = Load32(base, list + 12);
+    int count = 0;
+    size_t section = 0;
+    for (uint32_t gem = begin; gem < end;) {
+      const int32_t tick = int32_t(Load32(base, gem + 4));
+      uint32_t next = gem;
+      uint8_t lanes = 0;
+      while (next < end && int32_t(Load32(base, next + 4)) == tick) {
+        lanes |= base[next + 12];
+        next += kGemSize;
+      }
+      while (section < sections.size() && tick >= sections[section].to) ++section;
+      if (section == sections.size()) break;
+      const bool red = lanes & (1 << kRed), yellow = lanes & (1 << kYellow);
+      bool marked;
+      if (tick >= sections[section].from && red != yellow &&
+          !(TomMask(base, song, track, tick, marked) & (1u << kYellow))) {
+        for (uint32_t at = gem; at < next; at += kGemSize) {
+          uint8_t& mask = base[at + 12];
+          const uint8_t swapped = uint8_t((mask & ~0x06) | ((mask & 0x02) << 1) | ((mask & 0x04) >> 1));
+          if (swapped != mask) {
+            mask = swapped;
+            ++count;
+          }
+        }
+      }
+      gem = next;
+    }
+    REXLOG_INFO("[pro drums] disco flip: track {}, difficulty {}: {} sections, {} notes put on their own lanes", track,
+                difficulty, sections.size(), count);
+  }
+}
+
+// --- The cymbals' shape ---
+
+constexpr uint32_t kWidgetMeshes = 52;  // TrackWidget: a list of {mesh, next}
+constexpr uint32_t kMeshVerts = 216;    // RndMesh: the vertices (80 bytes each), their count
+constexpr uint32_t kMeshFaces = 224;    // a vector of faces, three 16-bit indices each
+constexpr uint32_t kMeshOwner = 268;    // the mesh whose geometry it draws
+constexpr uint32_t kMeshDrawnVerts = 316;  // DxMesh: the vertices in its buffer
+constexpr uint32_t kMeshRepeatIndices = 332;  // the indices a draw of many copies reads, made from the faces at its first
+constexpr uint32_t kRenderer = 0x82B5BF58;  // DxRnd: +576 the resources to release once no frame uses them
+constexpr uint32_t kVertexSize = 80;
+constexpr uint32_t kGroupObject = 320;  // RndGroup: its Object, which the directory finds
+constexpr int kSegments = 28;  // up to 43 notes are one draw of at most 65535 indices: under 508 faces
+
+struct Ring {
+  float radius, z;
+  float slope;  // the normal's lean outward, 0 up to 1 level
+  bool metal;
+};
+// From the bell to the edge; the note's color with bright rings at the bell's foot and the edge.
+constexpr Ring kRings[] = {
+    {0.14f, 1.36f, 0.35f, false}, {0.30f, 1.00f, 0.75f, false}, {0.30f, 1.00f, 0.45f, true},
+    {0.35f, 0.95f, 0.30f, true},  {0.35f, 0.95f, 0.22f, false}, {0.93f, 0.60f, 0.30f, false},
+    {0.93f, 0.60f, 0.35f, true},  {1.00f, 0.52f, 0.60f, true},  {1.00f, 0.30f, 0.98f, true},
+};
+constexpr uint32_t kRingCount = uint32_t(std::size(kRings));
+constexpr uint32_t kVertexCount = 1 + kRingCount * kSegments;
+constexpr float kRadiusX = 2.20f, kRadiusY = 1.62f;  // a pad's gem is 2.45 by 1.18
+
+}  // namespace
+
+REX_EXTERN(__imp__sub_82A21318);
+REX_EXTERN(__imp__sub_82A0AF10);
+REX_EXTERN(__imp__sub_82A0D0B8);
+REX_EXTERN(__imp__sub_82684500);
+REX_EXTERN(__imp__sub_8268B110);
+REX_EXTERN(__imp__sub_826971F0);
+REX_EXTERN(__imp__sub_8267A430);
+REX_EXTERN(__imp__sub_82694648);
+REX_EXTERN(sub_8268B278);  // TrackWatcherImpl: a swing that hits nothing (r3 this, f1 the time, r5 the lane, r6 the gem)
+REX_EXTERN(sub_822F2930);  // Symbol::Symbol(const char*): r3 the symbol, r4 the text
+REX_EXTERN(sub_82384768);  // the track directory's widget by its name (r3 the directory, r4 the name, r5 fail loudly)
+REX_EXTERN(sub_82659340);  // ObjectDir::FindObject (r3 the directory, r4 the name, r5 the parents too)
+REX_EXTERN(sub_82254930);  // RndGroup::AddObject (r3 the group, r4 the object, r5 before which one)
+REX_EXTERN(sub_821FEA58);  // the vertices' resize (r3 their array, r4 the count)
+REX_EXTERN(sub_822F1B68);  // operator new
+REX_EXTERN(sub_82647300);  // DxMesh::Sync (r3 the mesh, r4 what changed)
+REX_EXTERN(sub_8263EE30);  // vector<D3DResource*>::push_back (r3 the vector, r4 the value's address)
+REX_EXTERN(sub_82490318);  // the JoypadData of a pad
+
+namespace {
+
+// A call of the game's own function from a hook, on the stack below the caller's frame; the caller's registers kept.
+template <typename Function>
+uint32_t Call(PPCContext& ctx, uint8_t* base, Function function, uint32_t r3, uint32_t r4 = 0, uint32_t r5 = 0) {
+  PPCContext saved = ctx;
+  ctx.r1.u64 = ctx.r1.u32 - 0x200;
+  Store32(base, ctx.r1.u32, saved.r1.u32);
+  ctx.r3.u64 = r3;
+  ctx.r4.u64 = r4;
+  ctx.r5.u64 = r5;
+  function(ctx, base);
+  const uint32_t result = ctx.r3.u32;
+  ctx = saved;
+  return result;
+}
+
+uint32_t MakeSymbol(PPCContext& ctx, uint8_t* base, std::string_view name) {
+  const uint32_t at = ctx.r1.u32 - 0x100;
+  Store32(base, at, 0);
+  std::memcpy(base + at + 8, name.data(), name.size());
+  base[at + 8 + name.size()] = 0;
+  Call(ctx, base, sub_822F2930, at, at + 8);
+  return Load32(base, at);
+}
+
+// The cymbals' widget for a pad's: drum_yellow.wid -> gem_yellow_hopo.wid, drum_star.wid -> star_hopo.wid,
+// drum_miss.wid -> gem_miss_hopo.wid. By its name, so the lefty set and changed colors follow.
+std::string CymbalWidget(std::string_view pad) {
+  if (pad == "drum_star.wid") return "star_hopo.wid";
+  if (!pad.starts_with("drum_") || !pad.ends_with(".wid")) return {};
+  const std::string_view name = pad.substr(5, pad.size() - 9);
+  if (name != "yellow" && name != "blue" && name != "green" && name != "miss" && name != "red") return {};
+  return "gem_" + std::string(name) + "_hopo.wid";
+}
+
+void WriteVertex(uint8_t* base, uint32_t at, float x, float y, float z, float nx, float ny, float nz, float u, float v) {
+  std::memset(base + at, 0, kVertexSize);
+  const std::pair<uint32_t, float> values[] = {{0, x},     {4, y},     {8, z},     {16, nx},   {20, ny},  {24, nz},
+                                               {32, 1.0f}, {36, 1.0f}, {40, 1.0f}, {44, 1.0f}, {48, u},   {52, v},
+                                               {64, 1.0f}, {76, -1.0f}};
+  for (const auto& [offset, value] : values) StoreFloat(base, at + offset, value);
+  base[at + 59] = 1;  // the bones' indices, 0 to 3, as the vertices' constructor sets them
+  base[at + 61] = 2;
+  base[at + 63] = 3;
+}
+
+// One of prism_gems.tex's colors, 4 by 4 of them: its body around (0.125, 0.11), a bright line at 0.229.
+struct Tile {
+  float u, v;
+};
+
+void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, Tile tile) {
+  Call(ctx, base, sub_821FEA58, mesh + kMeshVerts, kVertexCount);
+  const uint32_t verts = Load32(base, mesh + kMeshVerts);
+  const uint32_t face_count = kSegments + 2 * kSegments * (kRingCount - 1);
+  const uint32_t faces = Call(ctx, base, sub_822F1B68, face_count * 6);
+  if (verts == 0 || faces == 0 || Load32(base, mesh + kMeshVerts + 4) != kVertexCount) {
+    REXLOG_WARN("[pro drums] no memory for a cymbal's shape");
+    return;
+  }
+  WriteVertex(base, verts, 0.0f, 0.0f, 1.45f, 0.0f, 0.0f, 1.0f, tile.u + 0.125f, tile.v + 0.11f);
+  for (uint32_t ring = 0; ring < kRingCount; ++ring) {
+    const Ring& r = kRings[ring];
+    for (int s = 0; s < kSegments; ++s) {
+      const float angle = 6.2831853f * float(s) / kSegments, c = std::cos(angle), n = std::sin(angle);
+      const float up = std::sqrt(std::max(0.0f, 1.0f - r.slope * r.slope));
+      const float u = r.metal ? 0.125f : 0.125f + 0.045f * r.radius * c;
+      const float v = r.metal ? 0.229f : 0.11f - 0.07f * r.radius * n;
+      WriteVertex(base, verts + kVertexSize * (1 + ring * kSegments + uint32_t(s)), kRadiusX * r.radius * c,
+                  kRadiusY * r.radius * n, r.z, r.slope * c, r.slope * n, up, tile.u + u, tile.v + v);
+    }
+  }
+  uint32_t at = faces;
+  auto face = [&](uint32_t a, uint32_t b, uint32_t c) {
+    for (const uint32_t index : {a, b, c}) {
+      base[at++] = uint8_t(index >> 8);
+      base[at++] = uint8_t(index);
+    }
+  };
+  for (uint32_t s = 0; s < kSegments; ++s) {
+    const uint32_t t = (s + 1) % kSegments;
+    face(0, 1 + s, 1 + t);
+    for (uint32_t ring = 0; ring + 1 < kRingCount; ++ring) {
+      const uint32_t inner = 1 + ring * kSegments, outer = inner + kSegments;
+      face(inner + s, outer + s, outer + t);
+      face(inner + s, outer + t, inner + t);
+    }
+  }
+  Store32(base, mesh + kMeshFaces, faces);
+  Store32(base, mesh + kMeshFaces + 4, faces + face_count * 6);
+  Store32(base, mesh + kMeshFaces + 8, faces + face_count * 6);
+  if (const uint32_t indices = Load32(base, mesh + kMeshRepeatIndices)) {
+    const uint32_t value = ctx.r1.u32 - 0x100;
+    Store32(base, value, indices);
+    Call(ctx, base, sub_8263EE30, kRenderer + 576, value);
+    Store32(base, mesh + kMeshRepeatIndices, 0);
+  }
+  Call(ctx, base, sub_82647300, mesh, 0xBF);  // the vertices and the faces, as after loading
+}
+
+
+void ShapeCymbals(PPCContext& ctx, uint8_t* base, uint32_t directory) {
+  constexpr struct {
+    const char* widget;
+    Tile tile;
+  } kWidgets[] = {{"gem_red_hopo.wid", {0.0f, 0.0f}},    {"gem_yellow_hopo.wid", {0.0f, 0.25f}},
+                  {"gem_blue_hopo.wid", {0.5f, 0.25f}},  {"gem_green_hopo.wid", {0.0f, 0.5f}},
+                  {"star_hopo.wid", {0.5f, 0.5f}},       {"gem_miss_hopo.wid", {0.0f, 0.0f}}};
+  // The highway draws one of two groups, the drums' gems or the guitar's, HOPOs among them: the cymbals join the drums'.
+  const uint32_t group = Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, "drum_gems.grp"));
+  for (const auto& [name, tile] : kWidgets) {
+    const uint32_t widget = Call(ctx, base, sub_82384768, directory, MakeSymbol(ctx, base, name), 1);
+    if (widget == 0) continue;
+    const uint32_t object = Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, name));
+    if (group != 0 && object != 0) Call(ctx, base, sub_82254930, group - kGroupObject, object);  // once each
+    const uint32_t node = Load32(base, widget + kWidgetMeshes);  // the first mesh: the gem; then its glow
+    const uint32_t mesh = node ? Load32(base, node) : 0;
+    if (mesh == 0) continue;
+    const uint32_t owner = Load32(base, mesh + kMeshOwner);
+    const uint32_t geometry = owner ? owner : mesh;
+    if (Load32(base, geometry + kMeshDrawnVerts) == kVertexCount) continue;  // shaped before
+    ShapeMesh(ctx, base, geometry, tile);
+    REXLOG_INFO("[pro drums] {}: a cymbal (mesh {:08X}, geometry {:08X})", name, mesh, geometry);
+  }
+}
+
+// --- The hits ---
+
+enum class Hit { kUnknown, kPad, kCymbal };
+
+// What the pad that is being read reported with this hit, by its own color.
+struct Report {
+  uint32_t buttons = 0;
+  bool lefty = false;
+};
+thread_local const Report* t_report = nullptr;
+thread_local bool t_swing = false;
+
+// JoypadData's buttons: a bit each, in the order of the game's JoypadButton.
+constexpr uint32_t kButtonCymbal = 1u << 3, kButtonPad = 1u << 10, kButtonUp = 1u << 12, kButtonDown = 1u << 14;
+
+Hit KindOf(const Report& report, int lane) {
+  const int color = report.lefty ? 5 - lane : lane;
+  const bool pad = report.buttons & kButtonPad, cymbal = report.buttons & kButtonCymbal;
+  if (pad && !cymbal) return Hit::kPad;
+  if (cymbal && !pad) return Hit::kCymbal;
+  if (!pad && !cymbal) return Hit::kUnknown;
+  const bool up = report.buttons & kButtonUp, down = report.buttons & kButtonDown;
+  if (color == kYellow) return up ? Hit::kCymbal : Hit::kPad;
+  if (color == kBlue) return down ? Hit::kCymbal : Hit::kPad;
+  return up || down ? Hit::kUnknown : Hit::kCymbal;
+}
+
+thread_local bool t_cymbal_look = false;
+
+}  // namespace
+
+namespace rb2 {
+
+void NoteSongFileOpened(std::string_view name) {
+  if (!name.ends_with(".mid") && !name.ends_with(".MID")) return;
+  g_network_song.store(name.find("UGC_") != std::string_view::npos || name.find("ugc_") != std::string_view::npos,
+                       std::memory_order_relaxed);
+}
+
+}  // namespace rb2
+
+// SongData: a song's file has been read; its lists are completed here, then handed out.
+REX_HOOK_RAW(sub_8267A430) {
+  t_loading_song = Get().on ? ctx.r3.u32 : 0;
+  __imp__sub_8267A430(ctx, base);
+  t_loading_song = 0;
+}
+
+// GameGemDB, one per difficulty: its tracks' lists completed.
+REX_HOOK_RAW(sub_82694648) {
+  const uint32_t gem_db = ctx.r3.u32, song = t_loading_song;
+  __imp__sub_82694648(ctx, base);
+  if (song == 0) return;
+  const uint32_t begin = Load32(base, song + kSongDataGemDbs), end = Load32(base, song + kSongDataGemDbs + 4);
+  for (uint32_t at = begin; at < end; at += 4) {
+    if (Load32(base, at) == gem_db) FlipDisco(base, song, (at - begin) / 4);
+  }
+}
+
+// The gems' templates for a track: r3 (+0 the track's directory, +4 its info).
+REX_HOOK_RAW(sub_82A0D0B8) {
+  if (Get().on && IsDrums(base, Load32(base, ctx.r3.u32 + 4))) ShapeCymbals(ctx, base, Load32(base, ctx.r3.u32));
+  __imp__sub_82A0D0B8(ctx, base);
+}
+
+// GemRep: a gem's widget placed: r3 the gem (+0 its templates, +4 the GameGem, +47 a HOPO), r4 the look, r5 the lane.
+REX_HOOK_RAW(sub_82A21318) {
+  const uint32_t rep = ctx.r3.u32, templates = Load32(base, rep), gem = Load32(base, rep + 4);
+  bool cymbal = false;
+  if (Get().on && templates != 0 && gem != 0) {
+    const uint32_t info = Load32(base, templates + 4);
+    if (IsDrums(base, info)) {
+      cymbal = IsCymbal(base, CurrentSong(base), Load32(base, info + 12), int32_t(Load32(base, gem + 4)),
+                        LaneOf(base[gem + 12]));
+    }
+  }
+  if (!cymbal) {
+    __imp__sub_82A21318(ctx, base);
+    return;
+  }
+  const uint8_t hopo = base[rep + 47];
+  base[rep + 47] = 1;
+  t_cymbal_look = true;
+  __imp__sub_82A21318(ctx, base);
+  t_cymbal_look = false;
+  base[rep + 47] = hopo;
+}
+
+// A look's widget: r3 the templates, r4 out, r5 the lane, r6 the look ("normal", ...); returns whether there is one.
+REX_HOOK_RAW(sub_82A0AF10) {
+  if (!t_cymbal_look) {
+    __imp__sub_82A0AF10(ctx, base);
+    return;
+  }
+  const uint32_t templates = ctx.r3.u32, out = ctx.r4.u32, lane = ctx.r5.u32;
+  const std::string look(Text(base, ctx.r6.u32));
+  if (!look.ends_with("_hopo")) {  // no cymbal for it: the pad's
+    __imp__sub_82A0AF10(ctx, base);
+    return;
+  }
+  const uint32_t pad_look = MakeSymbol(ctx, base, look.substr(0, look.size() - 5));
+  ctx.r3.u64 = templates;
+  ctx.r4.u64 = out;
+  ctx.r5.u64 = lane;
+  ctx.r6.u64 = pad_look;
+  __imp__sub_82A0AF10(ctx, base);
+  if (ctx.r3.u8 == 0) return;
+  const std::string widget = CymbalWidget(Text(base, Load32(base, out)));
+  if (widget.empty()) return;  // the pad's widget stays in out
+  const uint32_t symbol = MakeSymbol(ctx, base, widget);
+  if (symbol != 0) Store32(base, out, symbol);
+}
+
+// JoypadController: a button of a pad went down (r3 the controller: +40 its pad, +48 lefty, +52 how).
+REX_HOOK_RAW(sub_826971F0) {
+  if (!Get().on || !Get().strict) {
+    __imp__sub_826971F0(ctx, base);
+    return;
+  }
+  const uint32_t controller = ctx.r3.u32;
+  const uint32_t data = Call(ctx, base, sub_82490318, Load32(base, controller + 40));
+  Report report;
+  if (data != 0) report.buttons = Load32(base, data);
+  report.lefty = base[controller + 48] != 0 && Load32(base, controller + 52) != 1;
+  t_report = &report;
+  __imp__sub_826971F0(ctx, base);
+  t_report = nullptr;
+}
+
+// DrumTrackWatcherImpl: a swing (r4 the lane).
+REX_HOOK_RAW(sub_82684500) {
+  t_swing = true;
+  __imp__sub_82684500(ctx, base);
+  t_swing = false;
+}
+
+// TrackWatcherImpl: a gem is hit (r3 the watcher: +12 the gems, +68 the SongData, +76 the track; f1 the time, r5 the
+// lane, r6 the gem).
+REX_HOOK_RAW(sub_8268B110) {
+  if (t_swing && t_report) {
+    const uint32_t watcher = ctx.r3.u32;
+    const int lane = ctx.r5.s32;
+    if (lane >= kYellow && lane <= kGreen && Get().cymbal[lane]) {
+      const Hit kind = KindOf(*t_report, lane);
+      const uint32_t list = Load32(base, watcher + 12);
+      const uint32_t gem = Load32(base, list + 8) + kGemSize * ctx.r6.u32;
+      const bool cymbal = IsCymbal(base, Load32(base, watcher + 68), Load32(base, watcher + 76),
+                                   int32_t(Load32(base, gem + 4)), lane);
+      bool wrong = kind == (cymbal ? Hit::kPad : Hit::kCymbal);
+      if (wrong) {
+        // The Rock Band Network's songs without tom notes tell nothing apart.
+        bool marked;
+        TomMask(base, Load32(base, watcher + 68), Load32(base, watcher + 76), 0, marked);
+        wrong = marked || !g_network_song.load(std::memory_order_relaxed);
+      }
+      if (wrong) {
+        sub_8268B278(ctx, base);
+        return;
+      }
+    }
+  }
+  __imp__sub_8268B110(ctx, base);
+}
