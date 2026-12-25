@@ -255,6 +255,7 @@ constexpr uint32_t kMeshDrawnVerts = 316;  // DxMesh: the vertices in its buffer
 constexpr uint32_t kMeshRepeatIndices = 332;  // the indices a draw of many copies reads, made from the faces at its first
 constexpr uint32_t kRenderer = 0x82B5BF58;  // DxRnd: +576 the resources to release once no frame uses them
 constexpr uint32_t kVertexSize = 80;
+constexpr uint32_t kVectorName = 0x82036A98;  // the name operator new gives its blocks
 constexpr uint32_t kGroupObject = 320;  // RndGroup: its Object, which the directory finds
 constexpr int kSegments = 28;  // up to 43 notes are one draw of at most 65535 indices: under 508 faces
 
@@ -289,6 +290,7 @@ REX_EXTERN(sub_82659340);  // ObjectDir::FindObject (r3 the directory, r4 the na
 REX_EXTERN(sub_82254930);  // RndGroup::AddObject (r3 the group, r4 the object, r5 before which one)
 REX_EXTERN(sub_821FEA58);  // the vertices' resize (r3 their array, r4 the count)
 REX_EXTERN(sub_822F1B68);  // operator new
+REX_EXTERN(sub_822F1B88);  // the vectors' allocator (r3 the size, r4 a name): 128 bytes or less come from a pool
 REX_EXTERN(sub_82647300);  // DxMesh::Sync (r3 the mesh, r4 what changed)
 REX_EXTERN(sub_8263EE30);  // vector<D3DResource*>::push_back (r3 the vector, r4 the value's address)
 REX_EXTERN(sub_82490318);  // the JoypadData of a pad
@@ -403,7 +405,10 @@ rb2::CymbalModel RoundShape(Tile tile) {
 void ShapeMesh(PPCContext& ctx, uint8_t* base, uint32_t mesh, const rb2::CymbalModel& model) {
   const uint32_t count = uint32_t(model.vertices.size()), size = uint32_t(model.indices.size() * 2);
   Call(ctx, base, sub_821FEA58, mesh + kMeshVerts, count);
-  const uint32_t verts = Load32(base, mesh + kMeshVerts), faces = Call(ctx, base, sub_822F1B68, size);
+  // The faces are the game's vector, which it frees by their size: a hidden glow's 6 bytes go to the pool of 16, so they
+  // have to come from there. From operator new, their next owner wrote past them, over the heap's list of free blocks.
+  const uint32_t verts = Load32(base, mesh + kMeshVerts);
+  const uint32_t faces = Call(ctx, base, sub_822F1B88, size, kVectorName);
   if (verts == 0 || faces == 0 || Load32(base, mesh + kMeshVerts + 4) != count) {
     REXLOG_WARN("[pro drums] no memory for a cymbal's shape");
     return;
