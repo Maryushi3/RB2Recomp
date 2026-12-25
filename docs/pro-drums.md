@@ -1,6 +1,6 @@
 # Pro drums
 
-**Status: built (2026-12-25), checked in the game with the keyboard as a kit; not yet with a real kit.** Rock Band 2
+**Status: built (2026-12-25), checked in the game with the keyboard as a kit, alone and with two players (a band of drums and guitar, two drummers in a Score Duel); not yet with a real kit.** Rock Band 2
 Launcher's Mods > Gameplay > "Pro drums" (`rb2_pro_drums`, off as on the console) and, under it, "Yellow cymbal", "Blue
 cymbal" and "Green cymbal" (`rb2_pro_cymbal_yellow`, `_blue`, `_green`, on). Code: `src/pro_drums.cpp`.
 
