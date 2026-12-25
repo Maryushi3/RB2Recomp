@@ -15,6 +15,7 @@
 #include <native_x_renderer/native_x_renderer.h>
 
 #include "controller_layout.h"
+#include "deluxe.h"
 #include "native_x_renderer_rb2.h"
 #include "options.h"
 #include "project.h"
@@ -85,6 +86,10 @@ class Rb2App : public rex::ReXApp {
     native_x_renderer::Initialize(rb2::NativeXRendererProfile(),
                                   runtime() ? runtime()->graphics_system() : nullptr, window(),
                                   runtime() ? runtime()->cache_root() : std::filesystem::path());
+    // Deluxe's settings file in the user data folder (src/deluxe.cpp).
+    if (runtime()) {
+      rb2::SetUpDeluxeSettings(runtime()->file_system(), user_data_root());
+    }
     // B on the title screen asks whether to quit (src/quit_prompt.cpp).
     rb2::RegisterQuitPrompt();
     // A controller or the keyboard on Guitar Hero III's layout gets its song buttons, and the strum switch strums,
