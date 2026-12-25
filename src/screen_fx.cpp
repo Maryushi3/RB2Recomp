@@ -10,25 +10,25 @@
 // at +308); emulate_fps +336; the hall of time's rate +352, color +356, mix +372; the distortion +376.
 //
 // Every frame NgPostProc (the Xbox 360 RndPostProc) hands the selected look to the shader manager as constants and
-// feature flags (sub_8297FA28, its PostProcessor::DoPost: the luminance map, the color transform unless it is the
-// identity, sub_821E37D0, the posterize, the noise if its intensity and map are set, the hall of time if its rate is
-// set, sub_821E3408, the bloom's passes if its intensity is above 0, sub_8297E9F0). RB2PostProcHook gives that call
+// feature flags (sub_829CC3A0, its PostProcessor::DoPost: the luminance map, the color transform unless it is the
+// identity, sub_821F3EF8, the posterize, the noise if its intensity and map are set, the hall of time if its rate is
+// set, sub_821F3B30, the bloom's passes if its intensity is above 0, sub_829CB368). RB2PostProcHook gives that call
 // neutral values for the effects turned off and puts the look's own back when it returns: the game's blends and
 // selections never see them, and an effect turned back on shows from the next frame. The depth of field is a
-// PostProcessor of its own (NgDOFProc, sub_822F7CC0): with its byte at +4 clear it skips its passes and tells the
+// PostProcessor of its own (NgDOFProc, sub_8230A7F8): with its byte at +4 clear it skips its passes and tells the
 // shader manager so, as the game does when a shot has none. The emulated low frame rate (emulate_fps: the venue's
-// looks update the stage's picture 24 times a second) is read by sub_821E3A58 from the selected look ([0x82A5DDB4])
+// looks update the stage's picture 24 times a second) is read by sub_821F4180 from the selected look ([0x82AB0394])
 // when the main loop decides whether to draw the scene again: RB2LowFpsHook reads it as 0, and the scene is drawn in
 // every frame (a song's frames then had 600-680 draw calls instead of the 33-37 of the frames that only composite).
 //
 // The depth of field's strength (rb2_fx_depth_of_field_strength): each camera shot's keyframes carry blur_depth,
 // max_blur and min_blur (0-1; max_blur is 1 in 73 % of the venues' keyframes, min_blur 0.25 or more in a third, which
-// blurs the subject in focus too), handed every frame to NgDOFProc::Set (sub_822F7B68: f1 the focal distance, f2 the
+// blurs the subject in focus too), handed every frame to NgDOFProc::Set (sub_8230A6A0: f1 the focal distance, f2 the
 // blur depth, f3 max_blur, f4 min_blur; the only way they get in; it clamps them to 0-1). The hook scales max and min
 // by the strength: the focal plane and the zone in focus stay where the shot puts them, the background is blended less
 // with the blurred copy. And on a screen wider than 16:9 (src/widescreen.cpp) the blur's horizontal reach: its passes
-// (sub_822F7610(pass, w, h): r3 0 the horizontal pass, else the vertical) place seven taps at fixed fractions of the
-// screen, times the game's width scale (0x82A05534, 1), so with the cameras widened the horizontal blur covered the
+// (sub_8230A148(pass, w, h): r3 0 the horizontal pass, else the vertical) place seven taps at fixed fractions of the
+// screen, times the game's width scale (0x82A55EBC, 1), so with the cameras widened the horizontal blur covered the
 // factor more of the scene's proportions (1.34 times at 3440x1440) than the vertical one. The horizontal pass gets the
 // width scale divided by the factor for its call.
 
@@ -120,9 +120,9 @@ constexpr uint32_t kInLo = 104, kInHi = 120, kOutLo = 136, kOutHi = 152;
 constexpr uint32_t kPosterizeLevels = 232;
 constexpr uint32_t kNoiseIntensity = 292;
 constexpr uint32_t kHallOfTimeRate = 352;
-// NgPostProc's PostProcessor part (sub_8297FA28's this).
+// NgPostProc's PostProcessor part (sub_829CC3A0's this).
 constexpr uint32_t kPostProcessorOffset = 40;
-// NgDOFProc's PostProcessor (sub_822F7CC0's this): the depth of field on.
+// NgDOFProc's PostProcessor (sub_8230A7F8's this): the depth of field on.
 constexpr uint32_t kDofEnabled = 4;
 
 void LogSettings() {
@@ -143,11 +143,11 @@ void LogSettings() {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_8297FA28);
-REX_EXTERN(__imp__sub_822F7CC0);
+REX_EXTERN(__imp__sub_829CC3A0);
+REX_EXTERN(__imp__sub_8230A7F8);
 
 // NgPostProc's DoPost: the selected look handed to the shader manager.
-REX_HOOK_RAW(sub_8297FA28) {
+REX_HOOK_RAW(sub_829CC3A0) {
   LogSettings();
   const uint32_t look = ctx.r3.u32 - kPostProcessorOffset;
   Overrides overrides(base, look);
@@ -155,7 +155,7 @@ REX_HOOK_RAW(sub_8297FA28) {
   if (!REXCVAR_GET(rb2_fx_grain)) overrides.SetFloat(kNoiseIntensity, 0.0f);
   if (!REXCVAR_GET(rb2_fx_trails)) overrides.SetFloat(kHallOfTimeRate, 0.0f);
   if (!REXCVAR_GET(rb2_fx_color)) {
-    // The identity sub_821E37D0 tests for: no hue, saturation, lightness, contrast or brightness change, the levels
+    // The identity sub_821F3EF8 tests for: no hue, saturation, lightness, contrast or brightness change, the levels
     // from black to white in and out; no posterize, no luminance map.
     for (uint32_t offset : {kHue, kSaturation, kLightness, kContrast, kBrightness}) overrides.SetFloat(offset, 0.0f);
     for (uint32_t i = 0; i < 3; ++i) {
@@ -167,44 +167,44 @@ REX_HOOK_RAW(sub_8297FA28) {
     overrides.SetFloat(kPosterizeLevels, 0.0f);
     overrides.Set(kLuminanceMapObject, 0);
   }
-  __imp__sub_8297FA28(ctx, base);
+  __imp__sub_829CC3A0(ctx, base);
 }
 
 // NgDOFProc's DoPost: the depth of field's passes.
-REX_HOOK_RAW(sub_822F7CC0) {
+REX_HOOK_RAW(sub_8230A7F8) {
   const uint32_t dof = ctx.r3.u32;
   if (REXCVAR_GET(rb2_fx_depth_of_field) || base[dof + kDofEnabled] == 0) {
-    __imp__sub_822F7CC0(ctx, base);
+    __imp__sub_8230A7F8(ctx, base);
     return;
   }
   const uint8_t enabled = base[dof + kDofEnabled];
   base[dof + kDofEnabled] = 0;
-  __imp__sub_822F7CC0(ctx, base);
+  __imp__sub_8230A7F8(ctx, base);
   base[dof + kDofEnabled] = enabled;
 }
 
-REX_EXTERN(__imp__sub_822F7B68);
-REX_EXTERN(__imp__sub_822F7610);
+REX_EXTERN(__imp__sub_8230A6A0);
+REX_EXTERN(__imp__sub_8230A148);
 
 // NgDOFProc::Set (r3 the object, r4 the camera, f1 focal distance, f2 blur depth, f3 max_blur, f4 min_blur): the
 // strength scales the blur.
-REX_HOOK_RAW(sub_822F7B68) {
+REX_HOOK_RAW(sub_8230A6A0) {
   const int32_t strength = std::clamp(REXCVAR_GET(rb2_fx_depth_of_field_strength), 0, 100);
   if (strength != 100) {
     const double scale = strength / 100.0;
     ctx.f3.f64 *= scale;
     ctx.f4.f64 *= scale;
   }
-  __imp__sub_822F7B68(ctx, base);
+  __imp__sub_8230A6A0(ctx, base);
 }
 
 // The depth of field's blur taps (r3 the pass: 0 horizontal; r4, r5 the blur texture's size): the horizontal pass's
 // reach divided by the ultrawide factor.
-REX_HOOK_RAW(sub_822F7610) {
-  constexpr uint32_t kWidthScale = 0x82A05534;
+REX_HOOK_RAW(sub_8230A148) {
+  constexpr uint32_t kWidthScale = 0x82A55EBC;
   const double factor = rb2::AspectFactor();
   if ((ctx.r3.u32 & 0xFF) != 0 || factor <= 1.0) {
-    __imp__sub_822F7610(ctx, base);
+    __imp__sub_8230A148(ctx, base);
     return;
   }
   uint32_t bits = LoadWord(base, kWidthScale);
@@ -215,13 +215,13 @@ REX_HOOK_RAW(sub_822F7610) {
   std::memcpy(&narrowed_bits, &narrowed, sizeof(narrowed_bits));
   narrowed_bits = __builtin_bswap32(narrowed_bits);
   std::memcpy(base + kWidthScale, &narrowed_bits, sizeof(narrowed_bits));
-  __imp__sub_822F7610(ctx, base);
+  __imp__sub_8230A148(ctx, base);
   bits = __builtin_bswap32(bits);
   std::memcpy(base + kWidthScale, &bits, sizeof(bits));
 }
 
-// 0x821E3AC4 (sub_821E3A58, after lfs f0,336(r11)): the selected look's emulated frame rate. Off, 0. On, scaled to the
-// vertical blank's rate: sub_821E3970 holds the stage for 120 / fps frames, alternating 2 and 3 for 24, which is 24 a
+// 0x821F41EC (sub_821F4180, after lfs f0,336(r11)): the selected look's emulated frame rate. Off, 0. On, scaled to the
+// vertical blank's rate: sub_821F4098 holds the stage for 120 / fps frames, alternating 2 and 3 for 24, which is 24 a
 // second at 60 frames a second only (src/framerate.cpp).
 void RB2LowFpsHook(PPCRegister& f0) {
   if (!REXCVAR_GET(rb2_fx_low_fps)) {

@@ -49,7 +49,7 @@ bool InsideRepository(const std::filesystem::path& folder, const std::filesystem
 
 // CRC32 of the default.xex this code was recompiled from (11,546,624 bytes, title ID 45410869, version 0.0.0.3,
 // media ID 01272092).
-constexpr uint32_t kGameExecutableCrc32 = 0x5EE01758;
+constexpr uint32_t kGameExecutableCrc32 = 0x0197CA5E;
 
 // The GPU settings KameoRecomp, GRAWRecomp and POTCAWERecomp share, none shown to be needed by this game yet:
 // when something draws wrong, try the SDK default of each one from the command line first. Each comment says what

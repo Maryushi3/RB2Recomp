@@ -1,9 +1,9 @@
 // rb2 - the singer's pitch: its detector's input filtered, its smoothing and vibrato by time above 60 FPS
 // (docs/microphone.md, local_docs/29-microphone-research.md, local_docs/30).
 //
-// The vocal player's microphone processor (VocalPlayer +284, its pass sub_825E82F0 once a frame, in step with
+// The vocal player's microphone processor (VocalPlayer +284, its pass sub_8261C398 once a frame, in step with
 // VocalPlayer::Poll) hands what the microphone recorded since the last frame (48 kHz) to the pitch detector,
-// sub_829A3498(detector, samples, count, &pitch, &energy): a normalized autocorrelation on the signal low-passed and
+// sub_829F1030(detector, samples, count, &pitch, &energy): a normalized autocorrelation on the signal low-passed and
 // decimated by 8 (6 kHz). Its low-pass, a 4th-order filter, is only -4 dB at 10 kHz at 48 kHz (made for a lower rate,
 // it seems): what a PC microphone records between 3 and 10 kHz (harmonics, breath, sibilants) folds into the band it
 // analyses. A voice-like tone through a virtual cable (196 Hz, harmonics to 12 kHz) read with a deviation of 0.12-0.13
@@ -12,21 +12,21 @@
 // puts the game's back after it: whatever else reads them gets them as recorded.
 //
 // Above 60 FPS, what the console does once a frame of 60 is done more often:
-// - The voice's energy (0x825E8458): smoothed toward each frame's by 0.3 when it rises, 0.1 when it falls; also the
+// - The voice's energy (0x8261C500): smoothed toward each frame's by 0.3 when it rises, 0.1 when it falls; also the
 //   tambourine's input. Given 1 - (1 - k)^(60 / rate): the same smoothing in time.
-// - The pitch arrow (sub_829C0B78, 0x829C0DB0 back to rest, 0x829C0F04 toward the detected pitch): keeps the
+// - The pitch arrow (sub_82A14FF8, 0x82A15230 back to rest, 0x82A15384 toward the detected pitch): keeps the
 //   `arrow_smoothing` part (+204) of where it was each frame. Given k^(60 / rate).
-// - Vibrato (sub_829A55E0, VocalPlayer +1208, once a frame with the detected pitch): the pitch smoothed 0.7 / 0.3 a
-//   frame, its turns counted in frames; sub_829A5468 accepts four intervals between turns of 3 to 8 frames within 2 of
+// - Vibrato (sub_829F31A0, VocalPlayer +1208, once a frame with the detected pitch): the pitch smoothed 0.7 / 0.3 a
+//   frame, its turns counted in frames; sub_829F3028 accepts four intervals between turns of 3 to 8 frames within 2 of
 //   their mean, and the caller credits the scores of that many frames again (VocalPlayer's history of 100 frames). At
 //   160 FPS a 5-6 Hz vibrato turns every 15 frames: never accepted. The hook runs it 60 times a second of real time (0,
 //   1 or more steps a frame) and gives its credit back in frames of the real rate.
 //
 // The monitor (rb2_mic_monitor): the game plays the singer's voice back through its sound (with reverb, local_docs/29):
 // a voice of its own (MicXbox +20, StartPlayback sub_822A5060) loops over a 128 ms ring the microphone writes, and
-// MicXbox::SyncPlayback (sub_822A5850, every poll) gives it its volume, 0 while the mute byte (+36968) is set (vtable
+// MicXbox::SyncPlayback (sub_822B77E8, every poll) gives it its volume, 0 while the mute byte (+36968) is set (vtable
 // [11]; StartPlayback clears it). With speakers a sensitive PC microphone hears it and feeds back. Off, the voice gets
-// volume 0 when it is made (SetVolume sub_822AB560) and the mute byte before every SyncPlayback: it still runs (the
+// volume 0 when it is made (SetVolume sub_822BDC40) and the mute byte before every SyncPlayback: it still runs (the
 // vocal player asks for it), silent. The pitch detection reads its own rings: unchanged.
 
 #include "framerate.h"
@@ -92,19 +92,19 @@ uint32_t LoadWord(const uint8_t* base, uint32_t address) {
   return _byteswap_ulong(value);
 }
 
-constexpr uint32_t kMaxSamples = 8192;  // the processor's buffer (sub_825E82F0 caps the count)
+constexpr uint32_t kMaxSamples = 8192;  // the processor's buffer (sub_8261C398 caps the count)
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_829A3498);
-REX_EXTERN(__imp__sub_829A55E0);
+REX_EXTERN(__imp__sub_829F1030);
+REX_EXTERN(__imp__sub_829F31A0);
 
-// sub_829A3498(r3 detector, r4 samples (big-endian 16-bit), r5 count, r6 &pitch, r7 &energy).
-REX_HOOK_RAW(sub_829A3498) {
+// sub_829F1030(r3 detector, r4 samples (big-endian 16-bit), r5 count, r6 &pitch, r7 &energy).
+REX_HOOK_RAW(sub_829F1030) {
   const uint32_t samples = ctx.r4.u32;
   const uint32_t count = std::min(ctx.r5.u32, kMaxSamples);
   if (!REXCVAR_GET(rb2_mic_prefilter) || !samples || !count) {
-    __imp__sub_829A3498(ctx, base);
+    __imp__sub_829F1030(ctx, base);
     return;
   }
   // One filter for each detector; a detector always runs on its processor's thread.
@@ -120,14 +120,14 @@ REX_HOOK_RAW(sub_829A3498) {
     data[i * 2] = static_cast<uint8_t>((v >> 8) & 0xFF);
     data[i * 2 + 1] = static_cast<uint8_t>(v & 0xFF);
   }
-  __imp__sub_829A3498(ctx, base);
+  __imp__sub_829F1030(ctx, base);
   std::memcpy(data, recorded.data(), recorded.size());
 }
 
-// sub_829A55E0(r3 the vibrato counter, f1 the pitch, 0 without one) -> the frames to credit again, 0 for none.
-REX_HOOK_RAW(sub_829A55E0) {
+// sub_829F31A0(r3 the vibrato counter, f1 the pitch, 0 without one) -> the frames to credit again, 0 for none.
+REX_HOOK_RAW(sub_829F31A0) {
   if (!AboveSixty()) {
-    __imp__sub_829A55E0(ctx, base);
+    __imp__sub_829F31A0(ctx, base);
     return;
   }
   const uint32_t counter = ctx.r3.u32;
@@ -141,7 +141,7 @@ REX_HOOK_RAW(sub_829A55E0) {
   for (int i = 0; i < whole; ++i) {
     ctx.r3.u64 = counter;
     ctx.f1.f64 = pitch;
-    __imp__sub_829A55E0(ctx, base);
+    __imp__sub_829F31A0(ctx, base);
     const int32_t frames = static_cast<int32_t>(ctx.r3.u32);
     if (frames > 0) credited += frames;
   }
@@ -155,9 +155,10 @@ constexpr uint32_t kMicVoice = 20;    // MicXbox: its playback voice (a 64-byte 
 constexpr uint32_t kMicMute = 36968;  // MicXbox: the monitor's mute byte
 }  // namespace
 
+#if 0  // Deluxe: MicXbox is another version there
 REX_EXTERN(__imp__sub_822A5060);
-REX_EXTERN(__imp__sub_822A5850);
-REX_EXTERN(sub_822AB560);
+REX_EXTERN(__imp__sub_822B77E8);
+REX_EXTERN(sub_822BDC40);
 
 // MicXbox::StartPlayback (r3 = MicXbox): makes the monitor's voice; off, silent from the start.
 REX_HOOK_RAW(sub_822A5060) {
@@ -171,24 +172,25 @@ REX_HOOK_RAW(sub_822A5060) {
     const double f1 = ctx.f1.f64;
     ctx.r3.u64 = voice;
     ctx.f1.f64 = 0.0;
-    sub_822AB560(ctx, base);
+    sub_822BDC40(ctx, base);
     ctx.r3.u64 = result;
     ctx.f1.f64 = f1;
   }
 }
 
 // MicXbox::SyncPlayback (r3 = MicXbox): off, the monitor's volume 0 at every poll.
-REX_HOOK_RAW(sub_822A5850) {
+REX_HOOK_RAW(sub_822B77E8) {
   if (!REXCVAR_GET(rb2_mic_monitor)) base[ctx.r3.u32 + kMicMute] = 1;
-  __imp__sub_822A5850(ctx, base);
+  __imp__sub_822B77E8(ctx, base);
 }
+#endif
 
-// 0x825E8458 (sub_825E82F0, fsubs f13,f13,f0): f0 the energy's smoothing factor this frame (0.3 rising, 0.1 falling).
+// 0x8261C500 (sub_8261C398, fsubs f13,f13,f0): f0 the energy's smoothing factor this frame (0.3 rising, 0.1 falling).
 void RB2VocalEnergyHook(PPCRegister& f0) {
   if (AboveSixty()) f0.f64 = 1.0 - std::pow(1.0 - f0.f64, FramesOf60());
 }
 
-// 0x829C0DB0 and 0x829C0F04 (sub_829C0B78, fmadds with f13): f13 the part of its place the pitch arrow keeps a frame.
+// 0x82A15230 and 0x82A15384 (sub_82A14FF8, fmadds with f13): f13 the part of its place the pitch arrow keeps a frame.
 void RB2VocalArrowHook(PPCRegister& f13) {
   if (AboveSixty() && f13.f64 > 0.0) f13.f64 = std::pow(f13.f64, FramesOf60());
 }

@@ -8,132 +8,138 @@
 
 [functions]
 # Reached only by tail calls (the first codegen's UnresolvedCall errors, 2026-11-15):
-0x8264A330 = {}   # a leaf after the previous function's final b; the getter at 0x82647130 (lbz r3,14(r3)) branches to it
-0x82698380 = {}   # a one-instruction thunk (b 0x82697FE0); the this-adjusting thunk at 0x826993C0 (addi r3,r3,-16) branches to it
+0x8267E378 = {}   # a leaf after the previous function's final b; the getter at 0x8267B1A8 (lbz r3,14(r3)) branches to it
+0x826D74E8 = {}   # a one-instruction thunk (b 0x826D7148); the this-adjusting thunk at 0x826D8528 (addi r3,r3,-16) branches to it
 
 # The game's waits for the GPU without spinning (src/gpu_wait.cpp, docs/cpu-gpu-waits.md): the D3D library's six
-# waits (the present sub_826C6660, the fence sub_826C88D8, sub_826C7B60, sub_826C7BF8, sub_826CC700, sub_826CC928) call
-# sub_826BC0A0 for every check while their condition is false; the main thread kept a core at 99 % there.
+# waits (the present sub_827057B0, the fence sub_82707A48, sub_82706CD0, sub_82706D68, sub_8270B870, sub_8270BA98) call
+# sub_826FB1F0 for every check while their condition is false; the main thread kept a core at 99 % there.
 # rb2_gpu_wait_sleep_us = 0 turns it off.
 [[midasm_hook]]
-address = 0x826BC0A0   # mflr r12 (entry of sub_826BC0A0: a check of a wait for the GPU, its condition still false)
+address = 0x826FB1F0   # mflr r12 (entry of sub_826FB1F0: a check of a wait for the GPU, its condition still false)
 name = "RB2GpuWaitHook"
 
 # D3D's fence stamps in the header of the vertex or index buffer SetStreamSource or SetIndices unbinds, written through
 # the view of physical memory the page watches do not protect (src/fence_stamps.cpp, docs/fence-stamps.md); true skips
 # the game's store. rb2_fence_stamps_unwatched = false stores as the game does.
 [[midasm_hook]]
-address = 0x826B7180   # stw r11,8(r28) (sub_826B70F0, SetStreamSource), then b 0x826B71D8
+address = 0x826F62D0   # stw r11,8(r28) (sub_826F6240, SetStreamSource), then b 0x826F6328
 name = "RB2StreamFenceHook"
 registers = ["r11", "r28"]
-jump_address_on_true = 0x826B71D8
+jump_address_on_true = 0x826F6328
 [[midasm_hook]]
-address = 0x826B723C   # stw r11,8(r30) (sub_826B7210, SetIndices), then b 0x826B7294
+address = 0x826F638C   # stw r11,8(r30) (sub_826F6360, SetIndices), then b 0x826F63E4
 name = "RB2IndicesFenceHook"
 registers = ["r11", "r30"]
-jump_address_on_true = 0x826B7294
+jump_address_on_true = 0x826F63E4
 
 # Ultrawide (src/widescreen.cpp, docs/ultrawide.md): a camera's view height over width, divided by the screen's aspect
 # ratio over 16:9 for the perspective cameras that draw to the screen, before the frustum and the projection are built
 # from it.
 [[midasm_hook]]
-address = 0x821E14EC   # addi r3,r31,500 (sub_821E1470, RndCam's projection update: f31 = the view's height / width)
+address = 0x821F1C14   # addi r3,r31,500 (sub_821F1B98, RndCam's projection update: f31 = the view's height / width)
 name = "RB2CameraAspectHook"
 registers = ["r31", "f31"]
 
 # Screen effects (src/screen_fx.cpp, docs/screen-effects.md): the selected look's emulated frame rate, read as 0 with
 # rb2_fx_low_fps = false.
 [[midasm_hook]]
-address = 0x821E3AC4   # lis r11,-32256 (sub_821E3A58, after lfs f0,336(r11): the look's emulate_fps)
+address = 0x821F41EC   # lis r11,-32256 (sub_821F4180, after lfs f0,336(r11): the look's emulate_fps)
 name = "RB2LowFpsHook"
 registers = ["f0"]
 
-# Frame rates above 60 (src/framerate.cpp, docs/frame-rate.md): the camera shake (sub_82328590) given the rate it is
+# Frame rates above 60 (src/framerate.cpp, docs/frame-rate.md): the camera shake (sub_8233B198) given the rate it is
 # called at. CharHair::Poll and HelpBarPanel's slots are REX_HOOK_RAW there.
 [[midasm_hook]]
-address = 0x823285FC   # fcmpu cr6,f1,f29 (a random number against the kick's chance a call, f29)
+address = 0x8233B204   # fcmpu cr6,f1,f29 (a random number against the kick's chance a call, f29)
 name = "RB2ShakeKickHook"
 registers = ["f29"]
 [[midasm_hook]]
-address = 0x823287C4   # lwz r8,332(r31) (after fdivs f30,f31,f0: the spring's step, 60 / fps)
+address = 0x8233B3CC   # lwz r8,332(r31) (after fdivs f30,f31,f0: the spring's step, 60 / fps)
 name = "RB2ShakeStepHook"
 registers = ["f30"]
 
 # The singer above 60 FPS (src/vocals.cpp, docs/microphone.md): the voice's energy and the pitch arrow smoothed in time,
 # not a frame's factor. The vibrato counter and the detector's input filter are REX_HOOK_RAW there.
 [[midasm_hook]]
-address = 0x825E8458   # fsubs f13,f13,f0 (sub_825E82F0: f0 the energy's smoothing, 0.3 rising or 0.1 falling)
+address = 0x8261C500   # fsubs f13,f13,f0 (sub_8261C398: f0 the energy's smoothing, 0.3 rising or 0.1 falling)
 name = "RB2VocalEnergyHook"
 registers = ["f0"]
 [[midasm_hook]]
-address = 0x829C0DB0   # fmadds f0,f12,f13,f0 (sub_829C0B78: the arrow back to rest, f13 = arrow_smoothing)
+address = 0x82A15230   # fmadds f0,f12,f13,f0 (sub_82A14FF8: the arrow back to rest, f13 = arrow_smoothing)
 name = "RB2VocalArrowHook"
 registers = ["f13"]
 [[midasm_hook]]
-address = 0x829C0F04   # fmadds f0,f0,f13,f1 (sub_829C0B78: the arrow toward the pitch, f13 = arrow_smoothing)
+address = 0x82A15384   # fmadds f0,f0,f13,f1 (sub_82A14FF8: the arrow toward the pitch, f13 = arrow_smoothing)
 name = "RB2VocalArrowHook"
 registers = ["f13"]
 
 # Mods > Gameplay (src/gameplay.cpp, docs/gameplay.md): each hook leaves the game's value alone at the option's default.
-# The strum limit: BeatMatcher::Swing drops a strum within f12 = 52 ms of the last one.
-[[midasm_hook]]
-address = 0x826540D4   # fadds f12,f13,f12 (sub_82654088, after lfs f12 = 52.0: last strum + 52 >= now -> dropped)
-name = "RB2StrumLimitHook"
-registers = ["f12"]
+# The strum limit: Deluxe changes that function itself, no hook here.
 # The hit window's early side for hammer-ons, and the 60 ms a hammer-on gets past the window (also when it is missed).
 [[midasm_hook]]
-address = 0x82667EEC   # fcmpu cr6,f12,f13 (sub_82667E58: f12 = -slop, f13 = offset + now - gem)
+address = 0x8269C344   # fcmpu cr6,f12,f13 (sub_8269C2B0: f12 = -slop, f13 = offset + now - gem)
 name = "RB2HammerEarlyHook"
 registers = ["f12"]
 [[midasm_hook]]
-address = 0x82667EF8   # fsubs f13,f13,f12 (sub_82667E58: f12 = [180], 60)
+address = 0x8269C350   # fsubs f13,f13,f12 (sub_8269C2B0: f12 = [180], 60)
 name = "RB2HammerLateHook"
 registers = ["f12"]
 [[midasm_hook]]
-address = 0x82667E34   # fadds f0,f0,f13 (sub_82667E10, a hammer-on gem's late edge: f0 = [180], f13 = slop)
+address = 0x8269C28C   # fadds f0,f0,f13 (sub_8269C268, a hammer-on gem's late edge: f0 = [180], f13 = slop)
 name = "RB2HammerMissHook"
 registers = ["f0"]
 # A strum with the wrong frets inside a gem's window waits f0 = 60 ms for the right ones.
 [[midasm_hook]]
-address = 0x82667C24   # fadds f0,f0,f31 (sub_826678A0: f0 = [180], f31 = now; the pending strum's expiry)
+address = 0x8269C07C   # fadds f0,f0,f31 (sub_8269BCF8: f0 = [180], f31 = now; the pending strum's expiry)
 name = "RB2StrumLeniencyHook"
 registers = ["f0"]
 # The hammer-on lock (anti-ghosting): true skips it.
 [[midasm_hook]]
-address = 0x82668064   # stw r30,152(r31) (sub_82667E58: a wrong fret inside the window locks the gem's hammer-on)
+address = 0x8269C4BC   # stw r30,152(r31) (sub_8269C2B0: a wrong fret inside the window locks the gem's hammer-on)
 name = "RB2HammerLockHook"
-jump_address_on_true = 0x82668068
+jump_address_on_true = 0x8269C4C0
 # An overstrum ends the sustain: true skips that (guitar and bass).
 [[midasm_hook]]
-address = 0x82663408   # mr r3,r31 (sub_82663398, before bl 0x82662ec8: the sustain ended), then stfs f31,92(r31)
+address = 0x8268A858   # mr r3,r31 (sub_8268A7E8, before bl 0x8268A318: the sustain ended), then stfs f31,92(r31)
 name = "RB2OverstrumSustainHook"
 registers = ["r31"]
-jump_address_on_true = 0x82663410
+jump_address_on_true = 0x8268A860
 # HOPOs on chords: IsHopo's r3 = the developers' $chord_hopos.
 [[midasm_hook]]
-address = 0x82640E3C   # lwz r11,12(r30) (sub_82640DB0, after bl 0x82619930: r3 = $chord_hopos)
+address = 0x82674D5C   # lwz r11,12(r30) (sub_82674CD0, after bl 0x8264D5B0: r3 = $chord_hopos)
 name = "RB2ChordHoposHook"
 registers = ["r3"]
 # Sustain drop leniency: a fret let go, or a chord's fret pressed again, while the drop waits.
 [[midasm_hook]]
-address = 0x82667DD4   # mr r4,r11 (sub_82667D80, FretButtonUp: before bl 0x82663c10, the sustain dropped)
+address = 0x8269C22C   # mr r4,r11 (sub_8269C1D8, FretButtonUp: before bl 0x8268B060, the sustain dropped)
 name = "RB2SustainReleaseHook"
 registers = ["r31", "r11"]
-jump_address_on_true = 0x82667DDC
+jump_address_on_true = 0x8269C234
 [[midasm_hook]]
-address = 0x82667D3C   # mr r3,r31 (sub_82667CE0, FretButtonDown: r4 = the gem to drop, r30 = the fret pressed)
+address = 0x8269C194   # mr r3,r31 (sub_8269C138, FretButtonDown: r4 = the gem to drop, r30 = the fret pressed)
 name = "RB2SustainPressHook"
 registers = ["r31", "r30", "r4"]
-jump_address_on_true = 0x82667D44
+jump_address_on_true = 0x8269C19C
 
 # A controller (or the keyboard) on Guitar Hero III's layout (src/controller_layout.cpp, docs/controller-gh3-layout.md):
-# the player's controller type (sub_825BC3D8, REX_HOOK_RAW there) answers joypad_guitar for its pad, so the game plays
+# the player's controller type (sub_825EFB28, REX_HOOK_RAW there) answers joypad_guitar for its pad, so the game plays
 # it with its own JoypadGuitarController (a fret pressed strums); its whammy bar from either stick.
 [[midasm_hook]]
-address = 0x825BC480   # addi r3,r31,80 (sub_825BC3D8, after bl 0x82476fa8 and mr r4,r3: r4 = the player's pad)
+address = 0x825EFBD0   # addi r3,r31,80 (sub_825EFB28, after bl 0x8248C798 and mr r4,r3: r4 = the player's pad)
 name = "RB2ControllerPadHook"
 registers = ["r4"]
 [[midasm_hook]]
-address = 0x8265FFC8   # stfs f13,80(r1) (sub_8265FF88, JoypadGuitarController's whammy: r3 = JoypadData, f13 = its LY)
+address = 0x82696488   # stfs f13,80(r1) (sub_82696448, JoypadGuitarController's whammy: r3 = JoypadData, f13 = its LY)
 name = "RB2JoypadWhammyHook"
 registers = ["r3", "f13"]
+
+# Deluxe's own patches: "bc 20,lt" (0x42800020), always taken, which the codegen does not translate (src/deluxe.cpp).
+[[midasm_hook]]
+address = 0x8245C8C8   # bc 20,lt,0x8245C8E8 (disc: bne cr6)
+name = "RB2AlwaysJumpHook"
+jump_address_on_true = 0x8245C8E8
+[[midasm_hook]]
+address = 0x8245C970   # bc 20,lt,0x8245C990 (disc: bne)
+name = "RB2AlwaysJumpHook"
+jump_address_on_true = 0x8245C990

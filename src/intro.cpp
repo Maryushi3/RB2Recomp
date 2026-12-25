@@ -1,8 +1,8 @@
 // rb2 - skipping the intro (rb2_skip_intro; docs/intro.md).
 //
-// Before the title the game shows, while App::App (sub_821D08C8) loads, four logos (a C++ Splash: ESRB, MTV Games,
+// Before the title the game shows, while App::App (sub_821E0958) loads, four logos (a C++ Splash: ESRB, MTV Games,
 // Harmonix, EA; each `ui/splash/startup_*.milo` drawn as a still frame), each for at least ui.dta's `min_splash_time`, 3
-// s: Splash's WaitForMinTime (sub_822B6BF0, called only by its Show and its End) spins on the time base until then. Then
+// s: Splash's WaitForMinTime (sub_822C9300, called only by its Show and its End) spins on the time base until then. Then
 // the UI's first screen, `intro_movie_screen`, plays the intro cinematic (`intro_movie_panel`, a MoviePanel;
 // config/videos.dta's `intro`, rb2_cinematic.bik, 97.8 s) and goes to the title (`splash_screen`) on its panel's
 // `movie_done`, or when Start or A is pressed (the same goto). Together about two minutes.
@@ -10,8 +10,8 @@
 // With rb2_skip_intro:
 // - the logos' minimum time is not waited for (what the developers' `fast` option does, without its skipped preloads):
 //   each logo stays as long as the loading after it;
-// - the cinematic is seen as ended once its screen is up: MoviePanel::Poll (sub_825687C8, r3 the panel) asks its movie
-//   whether it plays (sub_82618F28 at 0x8256880C) and, on 0 with no transition in TheUI (+40 at 0x82A62FA8), runs the
+// - the cinematic is seen as ended once its screen is up: MoviePanel::Poll (sub_82597468, r3 the panel) asks its movie
+//   whether it plays (sub_8264CBC0 at 0x825974AC) and, on 0 with no transition in TheUI (+40 at 0x82AB5980), runs the
 //   panel's `movie_done`: the path of the movie's own end and of a press of Start. The answer is made 0 once, for the
 //   panel named `intro_movie_panel` (its Hmx::Object is a virtual base: panel + 4 + [[panel + 4] + 4], its name at +24),
 //   only while TheUI has no transition (a `movie_done` during one would be lost).
@@ -30,7 +30,7 @@ REXCVAR_DEFINE_BOOL(rb2_skip_intro, false, "RB2",
 
 namespace {
 
-constexpr uint32_t kTheUITransition = 0x82A62FA8;
+constexpr uint32_t kTheUITransition = 0x82AB5980;
 constexpr uint32_t kObjectName = 24;
 constexpr char kIntroPanel[] = "intro_movie_panel";
 
@@ -53,27 +53,27 @@ bool IsIntroPanel(const uint8_t* base, uint32_t panel) {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_822B6BF0);
-REX_EXTERN(__imp__sub_825687C8);
-REX_EXTERN(__imp__sub_82618F28);
+REX_EXTERN(__imp__sub_822C9300);
+REX_EXTERN(__imp__sub_82597468);
+REX_EXTERN(__imp__sub_8264CBC0);
 
 // Splash::WaitForMinTime (r3 the splash): the logos' minimum time.
-REX_HOOK_RAW(sub_822B6BF0) {
+REX_HOOK_RAW(sub_822C9300) {
   if (REXCVAR_GET(rb2_skip_intro)) return;
-  __imp__sub_822B6BF0(ctx, base);
+  __imp__sub_822C9300(ctx, base);
 }
 
 // MoviePanel::Poll (r3 the panel).
-REX_HOOK_RAW(sub_825687C8) {
+REX_HOOK_RAW(sub_82597468) {
   const bool skip = g_cinematic_pending && REXCVAR_GET(rb2_skip_intro) && Load32(base, kTheUITransition) == 0 &&
                     IsIntroPanel(base, ctx.r3.u32);
   t_intro_panel_polling = skip;
-  __imp__sub_825687C8(ctx, base);
+  __imp__sub_82597468(ctx, base);
   t_intro_panel_polling = false;
 }
 
 // The movie wrapper's Poll (r3 the wrapper): 1 while the movie plays or loads, 0 when it has ended.
-REX_HOOK_RAW(sub_82618F28) {
+REX_HOOK_RAW(sub_8264CBC0) {
   if (t_intro_panel_polling) {
     t_intro_panel_polling = false;
     g_cinematic_pending = false;
@@ -81,5 +81,5 @@ REX_HOOK_RAW(sub_82618F28) {
     REXLOG_INFO("[intro] the intro cinematic skipped (rb2_skip_intro)");
     return;
   }
-  __imp__sub_82618F28(ctx, base);
+  __imp__sub_8264CBC0(ctx, base);
 }

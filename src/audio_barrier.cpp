@@ -1,9 +1,9 @@
 // rb2 - the audio mixer's barrier between its threads, without its race (docs/audio-mixer-barrier.md).
 //
 // The game's audio library (XAudio2, linked into the executable) mixes on two threads, on processors 4 and 5: the
-// master (sub_8269C710), woken for each block of audio, and a second one (sub_8269C7D8) the master wakes through a
-// semaphore. In a pass (sub_8269C008) both run the mixing graph's stages (sub_8269BC80), 1 + the count at +128 of the
-// engine (the object at [0x82B0A6BC]), and after each stage they meet at a barrier, sub_8269B4F0:
+// master (sub_826DB868), woken for each block of audio, and a second one (sub_826DB930) the master wakes through a
+// semaphore. In a pass (sub_826DB160) both run the mixing graph's stages (sub_826DADD8), 1 + the count at +128 of the
+// engine (the object at [0x82B5DC28]), and after each stage they meet at a barrier, sub_826DA648:
 //   - eight bytes of the engine, one for each processor: +356 for the first stage's, then +364 and +356 in turn;
 //   - a thread sets its processor's byte, then reads the eight until they are the mask of every mixing thread (the
 //     words at +308, one for each processor): it clears them and goes on; or until they are all zero (the other
@@ -59,13 +59,13 @@ uint32_t LoadWord(const uint8_t* base, uint32_t address) {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_8269B4F0);
+REX_EXTERN(__imp__sub_826DA648);
 
 // The mixer's barrier: r3 the engine, r4 the barrier's eight bytes.
-REX_HOOK_RAW(sub_8269B4F0) {
+REX_HOOK_RAW(sub_826DA648) {
   const uint32_t engine = ctx.r3.u32;
   if (!REXCVAR_GET(rb2_audio_barrier_rounds) || LoadWord(base, engine + kEngineThreads) == 0) {
-    __imp__sub_8269B4F0(ctx, base);
+    __imp__sub_826DA648(ctx, base);
     return;
   }
   uint32_t everyone = 0;
@@ -97,7 +97,7 @@ REX_HOOK_RAW(sub_8269B4F0) {
     }
   }
   if (!barrier) {
-    __imp__sub_8269B4F0(ctx, base);  // More barriers than the game has: its own code.
+    __imp__sub_826DA648(ctx, base);  // More barriers than the game has: its own code.
     return;
   }
   // A stage is short and these are the audio's threads: the wait spins, as the game's.

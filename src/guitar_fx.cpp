@@ -1,22 +1,22 @@
 // rb2 - the guitar's effects without a Rock Band guitar (docs/guitar-effects.md).
 //
 // A Rock Band guitar has a five-way switch that picks the sound effect on its track during a song: wah, flanger, delay
-// (echo), chorus, or none. The game reads it in sub_825BD500(joypad manager, the player's user), called by the guitar
-// player's per-frame part (sub_825DBFA0; for guitar and bass, unless the mode sets disable_guitar_fx or
+// (echo), chorus, or none. The game reads it in sub_825F0C50(joypad manager, the player's user), called by the guitar
+// player's per-frame part (sub_8260FCA0; for guitar and bass, unless the mode sets disable_guitar_fx or
 // practice_mode_fx). It returns -1 unless the controller's type is one of joypad.dta's five_way_controllers
 // (strat_xbox, strat_xbox_rb2, hx_guitar_ps3: Harmonix's guitars); else the left trigger, where those guitars give
 // the switch (JoypadData+28, 0..1), times 30, through a table: 0-4 wah (0), 7-10 flanger (1), 13-18 delay (2), 19-22
 // chorus (3), 25-29 none (4), -1 between the notches. A value other than -1 and other than the player's effect
-// (player+444, 4 at a song's start) goes to sub_825D9B00, which sets the effect and its icon on the track. So with any
+// (player+444, 4 at a song's start) goes to sub_8260D720, which sets the effect and its icon on the track. So with any
 // other guitar, or a gamepad, the effect stays "none" for good.
 //
 // The hook keeps the game's answer for a Rock Band guitar and adds:
 //   - rb2_guitar_fx: the effect for every guitar, instead of the guitar's switch ("switch" keeps it);
 //   - rb2_guitar_fx_dpad: the D-pad's left and right step through the five effects during a song, from the one in use.
 // The choice is kept per pad from song to song; a Rock Band guitar's switch, moved to another notch, takes over again.
-// The D-pad: JoypadData+0, the pad's buttons in the game's numbering (sub_82484080's table at 0x8207F598: XInput's
-// left 15, right 13); JoypadData = 0x82A812B8 + 104 * the pad, the pad whose user (+80) is the player's
-// (sub_8247A030, the eight pads).
+// The D-pad: JoypadData+0, the pad's buttons in the game's numbering (sub_82499DC8's table at 0x82081580: XInput's
+// left 15, right 13); JoypadData = 0x82AD3D20 + 104 * the pad, the pad whose user (+80) is the player's
+// (sub_8248F858, the eight pads).
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -42,10 +42,10 @@ constexpr int kNoEffect = 4;  // The game's "none", a player's effect at a song'
 constexpr int kEffects = 5;   // wah, flanger, delay, chorus, none.
 constexpr const char* kEffectNames[kEffects] = {"wah", "flanger", "echo", "chorus", "none"};
 
-constexpr uint32_t kJoypadData = 0x82A812B8;
+constexpr uint32_t kJoypadData = 0x82AD3D20;
 constexpr uint32_t kJoypadDataSize = 104;
 constexpr uint32_t kJoypadUser = 80;
-constexpr uint32_t kJoypadSkipped = 0x82A8125C;  // A byte per pad, 0 for the pads sub_8247A030 looks at.
+constexpr uint32_t kJoypadSkipped = 0x82AD3CC4;  // A byte per pad, 0 for the pads sub_8248F858 looks at.
 constexpr uint32_t kPads = 8;
 constexpr uint32_t kButtonLeft = 1u << 15;
 constexpr uint32_t kButtonRight = 1u << 13;
@@ -66,7 +66,7 @@ uint32_t LoadWord(const uint8_t* base, uint32_t address) {
   return __builtin_bswap32(value);
 }
 
-// sub_8247A030: the pad whose user is `user`, or -1.
+// sub_8248F858: the pad whose user is `user`, or -1.
 int PadOf(const uint8_t* base, uint32_t user) {
   for (uint32_t i = 0; i < kPads; ++i) {
     if (base[kJoypadSkipped + i] == 0 && LoadWord(base, kJoypadData + kJoypadDataSize * i + kJoypadUser) == user) {
@@ -88,12 +88,12 @@ int ChosenEffect() {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_825BD500);
+REX_EXTERN(__imp__sub_825F0C50);
 
 // The guitar's effects switch: r3 the joypad manager, r4 the player's user; returns the effect, or -1 (no change).
-REX_HOOK_RAW(sub_825BD500) {
+REX_HOOK_RAW(sub_825F0C50) {
   const uint32_t user = ctx.r4.u32;
-  __imp__sub_825BD500(ctx, base);
+  __imp__sub_825F0C50(ctx, base);
   const int switch_effect = int32_t(ctx.r3.u32);
 
   const int pad = PadOf(base, user);

@@ -2,40 +2,40 @@
 // evidence/16/gameplay-hit-window.md). Every option at its default is the console's behavior.
 //
 // The beat matcher (Milo's, Harmonix): a GuitarController turns the guitar's buttons into calls of its sink, the
-// BeatMatcher (BeatMatchControllerSink at +4: Swing sub_82654088, NonStrumSwing sub_826541F8, FretDown / FretUp), which
-// forwards them to the track's watcher. GuitarTrackWatcherImpl (vtable 0x820DE32C, guitar and bass) judges them: +12 the
+// BeatMatcher (BeatMatchControllerSink at +4: Swing sub_82654088, NonStrumSwing sub_826883C8, FretDown / FretUp), which
+// forwards them to the track's watcher. GuitarTrackWatcherImpl (vtable 0x820E66E4, guitar and bass) judges them: +12 the
 // gem list (16-byte gems at [list+8]: +0 time in ms, +12 fret mask, +13 flags, 0x80 a HOPO), +24 the hit window's slop
-// (beatmatcher.dta's `(watcher (slop 100))`, written by the base constructor sub_82664820 for every watcher, drums
+// (beatmatcher.dta's `(watcher (slop 100))`, written by the base constructor sub_8268BC80 for every watcher, drums
 // too), +36 active, +40 the gem being sustained (-1 none), +48 the sync offset, +53 enabled, +96 cheating, +144 the
 // frets held, +152 the gem whose hammer-on is locked, +160 the last hit's time, +180 60 ms. Input is read once a frame,
 // so "now" is the frame's song time.
 //
 // - The strum limit (rb2_no_strum_limit): Swing drops a strum within 52 ms of the last one accepted
-//   (`[164] + 52 >= now`, the 52.0 at 0x8209DD2C loaded into f12 just before 0x826540D4). RB2StrumLimitHook sets f12
+//   (`[164] + 52 >= now`, the 52.0 at 0x820A33EC loaded into f12 just before 0x826540D4). RB2StrumLimitHook sets f12
 //   to -1: no strum is dropped, two in the same frame included. The bounce rule after it (a strum 52-150 ms after the
 //   last, the same direction, within 50 ms of the strum bar's release, forgiven when it hits nothing) stays.
-// - The hit window (rb2_hit_window): a strum hits a gem when `-slop <= offset + now - gem <= slop` (sub_826630E8); a
-//   hammer-on from -slop to slop + 60 (sub_82667E58: 0x82667EEC, 0x82667EF8); a gem is missed slop (+ 60 for a hammer-on
-//   in a chain, sub_82667E10) after its time. The presets set the slop to the window's late side for every watcher
+// - The hit window (rb2_hit_window): a strum hits a gem when `-slop <= offset + now - gem <= slop` (sub_8268A538); a
+//   hammer-on from -slop to slop + 60 (sub_8269C2B0: 0x8269C344, 0x8269C350); a gem is missed slop (+ 60 for a hammer-on
+//   in a chain, sub_8269C268) after its time. The presets set the slop to the window's late side for every watcher
 //   (the base constructor's hook) and the early side apart (the hit test's hook, RB2HammerEarlyHook).
-// - Sustain drop leniency (rb2_sustain_leniency_ms, Clone Hero's setting): FretButtonUp (sub_82667D80) drops the
-//   sustain at 0x82667DD8 when a fret of its gem is let go (sub_82663C10); FretButtonDown (sub_82667CE0) at 0x82667D40
+// - Sustain drop leniency (rb2_sustain_leniency_ms, Clone Hero's setting): FretButtonUp (sub_8269C1D8) drops the
+//   sustain at 0x8269C230 when a fret of its gem is let go (sub_8268B060); FretButtonDown (sub_8269C138) at 0x8269C198
 //   when the press does not fit the note (on a chord, any press). RB2SustainReleaseHook skips the drop and records it;
-//   the watcher's poll (sub_82667858, its PollHook) gives it a deadline of now + the leniency, forgets it when the gem's
+//   the watcher's poll (sub_8269BCB0, its PollHook) gives it a deadline of now + the leniency, forgets it when the gem's
 //   frets are held again or the sustain ended otherwise (completed, a new hit, an overstrum), and drops it at the
 //   deadline. RB2SustainPressHook lets a fret of the chord be pressed again while it waits. Song time: a pause does
 //   not run it down.
 // - Infinite front-end (rb2_infinite_front_end; Clone Hero's and YARG's): a hammer-on is tried only on a fret event
-//   (sub_82667E58), so a fret pressed before the window opens is forgotten. In the watcher's poll, when the frets held
+//   (sub_8269C2B0), so a fret pressed before the window opens is forgotten. In the watcher's poll, when the frets held
 //   already make the next gem (a HOPO that can be hammered: the game's own checks), the attempt is made every frame
 //   (r6 = 0: never the hammer-on lock); it hits as the gem enters the window. Only when the frets match, so the
 //   attempt's other paths (a mismatch inside a fill) never run from here.
 // - RB2's own: the hammer-on lock (rb2_anti_ghosting; a wrong fret pressed inside the window locks the gem's hammer-on,
-//   0x82668064), the strum leniency (rb2_strum_leniency_ms; a strum with the wrong frets in a gem's window waits 60 ms
-//   for them, 0x82667C24), the hammer-on's late margin (rb2_hopo_leniency_ms; the 60 ms after the window,
-//   0x82667EF8 and 0x82667E34), an overstrum keeping the sustain (rb2_overstrum_keeps_sustain; the overstrum's
-//   sub_82663398 ends it at 0x82663408, guitar and bass only), HOPOs on chords (rb2_chord_hopos; the developers'
-//   `$chord_hopos`, read by IsHopo sub_82640DB0 when the song's notes are built: any gem within the HOPO threshold
+//   0x8269C4BC), the strum leniency (rb2_strum_leniency_ms; a strum with the wrong frets in a gem's window waits 60 ms
+//   for them, 0x8269C07C), the hammer-on's late margin (rb2_hopo_leniency_ms; the 60 ms after the window,
+//   0x8269C350 and 0x8269C28C), an overstrum keeping the sustain (rb2_overstrum_keeps_sustain; the overstrum's
+//   sub_8268A7E8 ends it at 0x8268A858, guitar and bass only), HOPOs on chords (rb2_chord_hopos; the developers'
+//   `$chord_hopos`, read by IsHopo sub_82674CD0 when the song's notes are built: any gem within the HOPO threshold
 //   whose frets differ from the previous one's).
 
 #include "controller_layout.h"
@@ -86,7 +86,7 @@ REXCVAR_DEFINE_BOOL(rb2_chord_hopos, false, "RB2",
 
 namespace {
 
-constexpr uint32_t kGuitarWatcherVtable = 0x820DE32C;
+constexpr uint32_t kGuitarWatcherVtable = 0x820E66E4;
 constexpr uint32_t kWatcherGems = 12;
 constexpr uint32_t kWatcherSlop = 24;
 constexpr uint32_t kWatcherFirstPlayable = 32;
@@ -208,12 +208,12 @@ LenientSustain* FindLenient(uint32_t watcher) {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_82664820);
-REX_EXTERN(__imp__sub_826630E8);
-REX_EXTERN(__imp__sub_82667858);
-REX_EXTERN(sub_826641F8);
-REX_EXTERN(sub_82667E58);
-REX_EXTERN(sub_82663C10);
+REX_EXTERN(__imp__sub_8268BC80);
+REX_EXTERN(__imp__sub_8268A538);
+REX_EXTERN(__imp__sub_8269BCB0);
+REX_EXTERN(sub_8268B648);
+REX_EXTERN(sub_8269C2B0);
+REX_EXTERN(sub_8268B060);
 
 // 0x826540D4 (BeatMatcher::Swing, a strum): f12 = 52, the strum limit, added to the last strum's time next.
 void RB2StrumLimitHook(PPCRegister& f12) {
@@ -221,17 +221,17 @@ void RB2StrumLimitHook(PPCRegister& f12) {
 }
 
 // TrackWatcherImpl's constructor (every watcher: guitar, bass, drums): the slop at +24 = the window's late side.
-REX_HOOK_RAW(sub_82664820) {
+REX_HOOK_RAW(sub_8268BC80) {
   const uint32_t watcher = ctx.r3.u32;
-  __imp__sub_82664820(ctx, base);
+  __imp__sub_8268BC80(ctx, base);
   if (const HitWindow* window = Get().window) StoreFloat(base, watcher + kWatcherSlop, window->late);
 }
 
 // A strum's hit test: r3 the watcher, f1 the gem's time, f2 now; true when within the window.
-REX_HOOK_RAW(sub_826630E8) {
+REX_HOOK_RAW(sub_8268A538) {
   const HitWindow* window = Get().window;
   if (!window) {
-    __imp__sub_826630E8(ctx, base);
+    __imp__sub_8268A538(ctx, base);
     return;
   }
   const float offset = LoadFloat(base, ctx.r3.u32 + kWatcherOffset);
@@ -239,12 +239,12 @@ REX_HOOK_RAW(sub_826630E8) {
   ctx.r3.u64 = (distance >= -window->early && distance <= window->late) ? 1 : 0;
 }
 
-// 0x82667EEC (a hammer-on's attempt): f12 = -slop, the window's early edge.
+// 0x8269C344 (a hammer-on's attempt): f12 = -slop, the window's early edge.
 void RB2HammerEarlyHook(PPCRegister& f12) {
   if (const HitWindow* window = Get().window) f12.f64 = -double(window->early);
 }
 
-// 0x82667EF8 (a hammer-on's attempt) and 0x82667E34 (when a hammer-on gem is missed): the 60 ms past the window.
+// 0x8269C350 (a hammer-on's attempt) and 0x8269C28C (when a hammer-on gem is missed): the 60 ms past the window.
 void RB2HammerLateHook(PPCRegister& f12) {
   if (Get().hopo_leniency != kConsoleLeniency) f12.f64 = double(Get().hopo_leniency);
 }
@@ -252,27 +252,27 @@ void RB2HammerMissHook(PPCRegister& f0) {
   if (Get().hopo_leniency != kConsoleLeniency) f0.f64 = double(Get().hopo_leniency);
 }
 
-// 0x82667C24 (a strum with the wrong frets inside a gem's window): f0 = 60, how long it waits for the right frets.
+// 0x8269C07C (a strum with the wrong frets inside a gem's window): f0 = 60, how long it waits for the right frets.
 void RB2StrumLeniencyHook(PPCRegister& f0) {
   if (Get().strum_leniency != kConsoleLeniency) f0.f64 = double(Get().strum_leniency);
 }
 
-// 0x82668064 (a wrong fret inside a HOPO's window): true skips the hammer-on lock.
+// 0x8269C4BC (a wrong fret inside a HOPO's window): true skips the hammer-on lock.
 bool RB2HammerLockHook() { return !Get().anti_ghosting; }
 
-// 0x82663408 (an overstrum, r31 the watcher): true skips the end of the sustain, for guitar and bass.
+// 0x8268A858 (an overstrum, r31 the watcher): true skips the end of the sustain, for guitar and bass.
 bool RB2OverstrumSustainHook(PPCRegister& r31) {
   if (!Get().overstrum_keeps_sustain) return false;
   const uint8_t* base = GuestBase();
   return base && Load32(base, r31.u32) == kGuitarWatcherVtable;
 }
 
-// 0x82640E3C (IsHopo, the song's notes being built): r3 = $chord_hopos.
+// 0x82674D5C (IsHopo, the song's notes being built): r3 = $chord_hopos.
 void RB2ChordHoposHook(PPCRegister& r3) {
   if (Get().chord_hopos) r3.u64 = 1;
 }
 
-// 0x82667DD4 (FretButtonUp, a fret of the sustained gem let go): true skips the drop, which waits for the leniency.
+// 0x8269C22C (FretButtonUp, a fret of the sustained gem let go): true skips the drop, which waits for the leniency.
 bool RB2SustainReleaseHook(PPCRegister& r31, PPCRegister& r11) {
   if (Get().sustain_leniency <= 0) return false;
   LenientSustain* entry = FindLenient(r31.u32);
@@ -283,16 +283,16 @@ bool RB2SustainReleaseHook(PPCRegister& r31, PPCRegister& r11) {
   return true;
 }
 
-// 0x82667D3C (FretButtonDown, a press that would drop the sustained gem r4): true while its drop waits and the fret is
+// 0x8269C194 (FretButtonDown, a press that would drop the sustained gem r4): true while its drop waits and the fret is
 // one of the gem's (a chord's fret pressed again).
 bool RB2SustainPressHook(PPCRegister& r31, PPCRegister& r30, PPCRegister& r4);
 
 // The guitar watcher's PollHook: r3 the watcher, f1 now.
-REX_HOOK_RAW(sub_82667858) {
+REX_HOOK_RAW(sub_8269BCB0) {
   const uint32_t watcher = ctx.r3.u32;
   const double now = ctx.f1.f64;
   rb2::NoteGuitarPoll(now);  // a song runs (src/controller_layout.cpp)
-  __imp__sub_82667858(ctx, base);
+  __imp__sub_8269BCB0(ctx, base);
   const Options& options = Get();
 
   if (options.sustain_leniency > 0) {
@@ -308,7 +308,7 @@ REX_HOOK_RAW(sub_82667858) {
         *entry = {};
         ctx.r3.u64 = watcher;
         ctx.r4.u64 = uint64_t(int64_t(gem));
-        sub_82663C10(ctx, base);
+        sub_8268B060(ctx, base);
       }
     }
   }
@@ -321,7 +321,7 @@ REX_HOOK_RAW(sub_82667858) {
     }
     ctx.r3.u64 = watcher;
     ctx.f1.f64 = now;
-    sub_826641F8(ctx, base);
+    sub_8268B648(ctx, base);
     const int32_t gem = ctx.r3.s32;
     if (gem < int32_t(Load32(base, watcher + kWatcherFirstPlayable)) || gem >= GemCount(base, watcher)) return;
     const uint32_t address = GemAddress(base, watcher, gem);
@@ -334,7 +334,7 @@ REX_HOOK_RAW(sub_82667858) {
     ctx.f1.f64 = now;
     ctx.r5.u64 = uint64_t(highest);
     ctx.r6.u64 = 0;
-    sub_82667E58(ctx, base);
+    sub_8269C2B0(ctx, base);
   }
 }
 

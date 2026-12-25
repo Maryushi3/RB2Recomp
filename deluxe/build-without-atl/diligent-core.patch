@@ -1,0 +1,29 @@
+diff --git a/Platforms/Win32/src/Win32FileSystem.cpp b/Platforms/Win32/src/Win32FileSystem.cpp
+index 8d8093c..65179e5 100644
+--- a/Platforms/Win32/src/Win32FileSystem.cpp
++++ b/Platforms/Win32/src/Win32FileSystem.cpp
+@@ -75,7 +75,23 @@ std::string WindowsFileSystem::GetLocalAppDataDirectory(const char* AppName, boo
+ #include <shlobj.h>
+ 
+ #if !(defined(__MINGW64__) || defined(__MINGW32__))
+-#    include <atlbase.h>
++#    include <objbase.h>
++// RB2Dev: ATL is not installed; the little of CComPtr the file dialog uses.
++template <class T> struct CComPtr
++{
++    T* p = nullptr;
++    CComPtr() = default;
++    CComPtr(const CComPtr&) = delete;
++    CComPtr& operator=(const CComPtr&) = delete;
++    ~CComPtr() { if (p) p->Release(); }
++    T** operator&() { return &p; }
++    T* operator->() const { return p; }
++    operator T*() const { return p; }
++    HRESULT CoCreateInstance(REFCLSID c, IUnknown* o = nullptr, DWORD x = CLSCTX_ALL)
++    {
++        return ::CoCreateInstance(c, o, x, __uuidof(T), reinterpret_cast<void**>(&p));
++    }
++};
+ #endif
+ 
+ namespace Diligent

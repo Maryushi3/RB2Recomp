@@ -3,17 +3,17 @@
 // Rock Band 2's highway is a 3D scene: each instrument's track (a GemTrackDir in track/trackpanel.milo) has its own
 // camera, set up by the panel's track configuration, an object of the script type track_configuration
 // (track/gen/track_paneldir.dtb) chosen by the number of gem tracks ("1_player_wide", "2_player_wide", ...). Its
-// `update` script, run through `apply` by SetConfiguration (sub_823A97A0, the only caller of `apply`), sets for each
+// `update` script, run through `apply` by SetConfiguration (sub_823BCD88, the only caller of `apply`), sets for each
 // gem track: the rig's pitch, the camera's vertical field of view (fov, degrees), its position (0, y_pos, z_pos) in its
 // parent's frame, the fade (from the camera's distance to fade_start and to fade_start + fade_length; the far plane is
 // the fade's end), top_y = fade_start + fade_length + 5 (the far end, where the notes appear) and y_per_second =
 // track_speed. The configuration's values are its type properties: a DataArray of key / value pairs at +8 of the
-// object (Hmx::Object: its vtable, then TypeProps at +4: TypeProps' vtable 0x8205A108, then the array).
+// object (Hmx::Object: its vtable, then TypeProps at +4: TypeProps' vtable 0x8205B900, then the array).
 //
-// Then the panel's view time (sub_823AA428): the seconds a note is on the highway, view_time_easy (+556, 2.4 s) to
+// Then the panel's view time (sub_823BDA10): the seconds a note is on the highway, view_time_easy (+556, 2.4 s) to
 // view_time_expert (+560, 1.2 s) by the players' average difficulty, x 2/3 with the double speed modifier, given to
-// every gem track through TrackDir::SetViewTime (sub_822B05A8, its only caller): y_per_second = top_y / view time.
-// Practice's own speeds set y_per_second directly (sub_82513C30 -> sub_822B05A0, its only caller).
+// every gem track through TrackDir::SetViewTime (sub_822C2CB0, its only caller): y_per_second = top_y / view time.
+// Practice's own speeds set y_per_second directly (sub_82538C90 -> sub_822C2CA8, its only caller).
 //
 // The camera rig (track/tracksystem.milo): rotater.grp (X = the pitch) -> scaler.grp (X = +40 degrees) -> game.cam
 // (X = -6 degrees, at (0, y_pos, z_pos)). The track lies on z = 0 along y, the strike line at y = 0, the rig turning
@@ -77,7 +77,7 @@ constexpr double kScalerTilt = 40.0;  // scaler.grp's rotation about X (tracksys
 constexpr double kCameraTilt = -6.0;  // game.cam's rotation about X (tracksystem.milo, game_cam_setup.tnm)
 constexpr double kMeshEnd = 260.0;    // The highway's meshes end at y = 269.8; a little short of it.
 
-constexpr uint32_t kTypePropsVtable = 0x8205A108;
+constexpr uint32_t kTypePropsVtable = 0x8205B900;
 constexpr uint32_t kObjectTypeProps = 4;
 constexpr uint32_t kObjectPropsArray = 8;
 constexpr uint32_t kDataInt = 0;
@@ -258,13 +258,13 @@ double PanelFactorOf(uint32_t panel) {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_823A97A0);
-REX_EXTERN(__imp__sub_823AA428);
-REX_EXTERN(__imp__sub_822B05A8);
-REX_EXTERN(__imp__sub_822B05A0);
+REX_EXTERN(__imp__sub_823BCD88);
+REX_EXTERN(__imp__sub_823BDA10);
+REX_EXTERN(__imp__sub_822C2CB0);
+REX_EXTERN(__imp__sub_822C2CA8);
 
 // TrackPanelDirBase::SetConfiguration: r3 the panel, r4 the configuration.
-REX_HOOK_RAW(sub_823A97A0) {
+REX_HOOK_RAW(sub_823BCD88) {
   const uint32_t panel = ctx.r3.u32;
   const uint32_t config = ctx.r4.u32;
   const int32_t length_percent = std::clamp(REXCVAR_GET(rb2_highway_length), 100, 300);
@@ -277,7 +277,7 @@ REX_HOOK_RAW(sub_823A97A0) {
       std::lock_guard<std::mutex> lock(g_mutex);
       g_speed_factor = 1.0;
     }
-    __imp__sub_823A97A0(ctx, base);
+    __imp__sub_823BCD88(ctx, base);
     return;
   }
 
@@ -297,7 +297,7 @@ REX_HOOK_RAW(sub_823A97A0) {
       std::lock_guard<std::mutex> lock(g_mutex);
       g_speed_factor = 1.0;
     }
-    __imp__sub_823A97A0(ctx, base);
+    __imp__sub_823BCD88(ctx, base);
     return;
   }
 
@@ -360,7 +360,7 @@ REX_HOOK_RAW(sub_823A97A0) {
               gem_tracks, y_pos, z_pos, fov, new_y, new_z, new_fov, length, length_asked, scale, p,
               PercentFromTop(changed, 0.0), PercentFromTop(console, 0.0), lowered, foot, speed, length * keep);
 
-  __imp__sub_823A97A0(ctx, base);
+  __imp__sub_823BCD88(ctx, base);
 
   for (int k = 0; k < kKeys; ++k) {
     if (found[k]) RestoreNode(base, nodes[k]);
@@ -368,26 +368,26 @@ REX_HOOK_RAW(sub_823A97A0) {
 }
 
 // TrackPanelDirBase's view time update (r3 the panel): its TrackDir::SetViewTime calls get the panel's factor.
-REX_HOOK_RAW(sub_823AA428) {
+REX_HOOK_RAW(sub_823BDA10) {
   const double previous = t_view_time_factor;
   t_view_time_factor = PanelFactorOf(ctx.r3.u32);
-  __imp__sub_823AA428(ctx, base);
+  __imp__sub_823BDA10(ctx, base);
   t_view_time_factor = previous;
 }
 
 // TrackDir::SetViewTime: r3 the track, f1 the view time (y_per_second = top_y / f1).
-REX_HOOK_RAW(sub_822B05A8) {
+REX_HOOK_RAW(sub_822C2CB0) {
   if (t_view_time_factor != 1.0) ctx.f1.f64 *= t_view_time_factor;
-  __imp__sub_822B05A8(ctx, base);
+  __imp__sub_822C2CB0(ctx, base);
 }
 
 // TrackDir::SetYPerSecond, from practice's own speeds: f1 the speed.
-REX_HOOK_RAW(sub_822B05A0) {
+REX_HOOK_RAW(sub_822C2CA8) {
   double factor;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     factor = g_speed_factor;
   }
   if (factor != 1.0) ctx.f1.f64 /= factor;
-  __imp__sub_822B05A0(ctx, base);
+  __imp__sub_822C2CA8(ctx, base);
 }

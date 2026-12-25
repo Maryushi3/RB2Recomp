@@ -6,10 +6,10 @@
 // sides and keep their proportions (Hor+), and the game's culling follows, since the frustum is built from the same
 // numbers.
 //
-// The cameras: Milo's RndCam. sub_821E1470 updates a camera's projection: f31 = the view's height over its width (its
+// The cameras: Milo's RndCam. sub_821F1B98 updates a camera's projection: f31 = the view's height over its width (its
 // screen rectangle's, [cam+724] / [cam+720], times its target texture's height over width when it renders to one,
-// [cam+736], else times the renderer's, TheRnd's virtual at +148: 0.5625 at 1280x720), then at 0x821E14EC it builds
-// the culling frustum (sub_82443408 with the near plane [cam+692], the far plane [cam+696], the vertical field of view
+// [cam+736], else times the renderer's, TheRnd's virtual at +148: 0.5625 at 1280x720), then at 0x821F1C14 it builds
+// the culling frustum (sub_82456B00 with the near plane [cam+692], the far plane [cam+696], the vertical field of view
 // [cam+700] and f31) and the projection (its horizontal scale from f31 over the half angle's tangent). A vertical field
 // of view of 0 is a parallel projection. RB2CameraAspectHook divides f31 there by the factor, for the perspective
 // cameras that draw to the screen (no target texture): a 16:9 view's width grows by the factor, its height stays.
@@ -19,11 +19,11 @@
 // (GH Warriors of Rock's ghwor_menu_bars). A song is told by the note highway's UI panel, TrackPanel
 // (ui/gen/track_panel.dtb: coop_track_panel, h2h_track_panel): the game screen polls it in every frame, hidden while
 // the song loads (finish_load: set_showing FALSE) and shown from the song's intro (intro_start: set_showing
-// {gamemode get show_track}). Its Poll (sub_829BC048, slot 6 of its vtable 0x8214BEB4) is hooked: a panel polled
+// {gamemode get show_track}). Its Poll (sub_82A10620, slot 6 of its vtable 0x8215A1DC) is hooked: a panel polled
 // while its showing byte is set marks the time; the bars are off while that was in the last 250 ms. The byte is +45:
-// UIPanel's handler (sub_822BE308, reached through the Hmx::Object base, this + 56) stores set_showing at -11 of it,
-// and UIScreen's Draw (sub_822BB5C8) draws only the panels with +45 set. (+44 is another flag: UIScreen's Poll,
-// sub_822BC3E0, polls only the panels with +44 clear; the first version read +44, never set in a polled panel, and the
+// UIPanel's handler (sub_822D0A80, reached through the Hmx::Object base, this + 56) stores set_showing at -11 of it,
+// and UIScreen's Draw (sub_822CDD40) draws only the panels with +45 set. (+44 is another flag: UIScreen's Poll,
+// sub_822CEB58, polls only the panels with +44 clear; the first version read +44, never set in a polled panel, and the
 // bars stayed in the songs.)
 
 #include "widescreen.h"
@@ -77,11 +77,11 @@ float LoadFloat(const uint8_t* base, uint32_t address) {
   return value;
 }
 
-// RndCam fields (sub_821E1470).
+// RndCam fields (sub_821F1B98).
 constexpr uint32_t kCamYFov = 700;
 constexpr uint32_t kCamTargetTexture = 736;
 
-// UIPanel: its showing byte (set_showing in sub_822BE308; read by UIScreen's Draw, sub_822BB5C8).
+// UIPanel: its showing byte (set_showing in sub_822D0A80; read by UIScreen's Draw, sub_822CDD40).
 constexpr uint32_t kPanelShowing = 45;
 
 // When a TrackPanel was last polled while shown (steady clock ticks, 0 if never).
@@ -157,17 +157,17 @@ std::unique_ptr<rex::ui::ImGuiDialog> CreateMenuBars(rex::ui::ImGuiDrawer* drawe
 
 }  // namespace rb2
 
-REX_EXTERN(__imp__sub_829BC048);
+REX_EXTERN(__imp__sub_82A10620);
 
 // TrackPanel::Poll (r3 the panel), every frame while the game screen is up: a shown panel marks a song.
-REX_HOOK_RAW(sub_829BC048) {
+REX_HOOK_RAW(sub_82A10620) {
   if (base[ctx.r3.u32 + kPanelShowing] != 0) {
     g_track_shown.store(Now(), std::memory_order_relaxed);
   }
-  __imp__sub_829BC048(ctx, base);
+  __imp__sub_82A10620(ctx, base);
 }
 
-// 0x821E14EC (sub_821E1470, a camera's projection update): r31 the camera, f31 its view's height over width, which the
+// 0x821F1C14 (sub_821F1B98, a camera's projection update): r31 the camera, f31 its view's height over width, which the
 // frustum and the projection are built from next.
 void RB2CameraAspectHook(PPCRegister& r31, PPCRegister& f31) {
   const double factor = g_aspect_factor.load(std::memory_order_relaxed);

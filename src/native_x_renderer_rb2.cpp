@@ -1,7 +1,7 @@
 // rb2 - NativeXRenderer for Rock Band 2: the game's D3D entry points and its D3D device and object layouts.
 //
 // The XDK Direct3D library (XDK 2.0.7645: `lis r3,7645` passed to VdInitializeEngines at 0x826CEF60) is linked into
-// default.xex around 0x826B1000-0x826D0000. It is GH Metallica's (XDK 2.0.7978) function for function: 14 of the
+// default.xex around 0x826F0150-0x8270F170. It is GH Metallica's (XDK 2.0.7978) function for function: 14 of the
 // entry points match it instruction for instruction, the others in shape and in the device fields they use. The
 // device layout is GH Metallica's up to the flags (+10940); its current objects sit 4 to 8 bytes lower; the resource
 // objects are the same (docs/native-x-renderer-rb2.md). The hooks only run the original function unless a
@@ -18,63 +18,63 @@
 #include <functional>
 #include <vector>
 
-// Draws. DrawVerticesUP (sub_826BE000, 5 engine sites) calls BeginVertices and commits its packets inline
-// ([dev+48] = [dev+13444]); EndVertices (sub_826BE568) is that same store, called by the engine's own pair after
-// BeginVertices (sub_82616F90) and BeginIndexedVertices (sub_82612978). inline_draw_end commits all of them, so
+// Draws. DrawVerticesUP (sub_826FD150, 5 engine sites) calls BeginVertices and commits its packets inline
+// ([dev+48] = [dev+13444]); EndVertices (sub_826FD6B8) is that same store, called by the engine's own pair after
+// BeginVertices (sub_8264AC28) and BeginIndexedVertices (sub_82646650). inline_draw_end commits all of them, so
 // EndVertices is not hooked. No DrawIndexedVerticesUP in this executable.
-NATIVE_X_RENDERER_HOOK(826BE968, DrawIndexedVertices)
-NATIVE_X_RENDERER_HOOK(826BE578, DrawVertices)
-NATIVE_X_RENDERER_HOOK(826BE000, DrawVerticesUP)  // calls BeginVertices, inlines the end
-NATIVE_X_RENDERER_HOOK(826BDB68, BeginVertices)
-NATIVE_X_RENDERER_HOOK(826BE048, BeginIndexedVertices)
+NATIVE_X_RENDERER_HOOK(826FDAB8, DrawIndexedVertices)
+NATIVE_X_RENDERER_HOOK(826FD6C8, DrawVertices)
+NATIVE_X_RENDERER_HOOK(826FD150, DrawVerticesUP)  // calls BeginVertices, inlines the end
+NATIVE_X_RENDERER_HOOK(826FCCB8, BeginVertices)
+NATIVE_X_RENDERER_HOOK(826FD198, BeginIndexedVertices)
 
-// Targets, clears, the resolve, tiling. The engine calls SetRenderTarget through 0x826B7F78 (b 0x826B7958). The 3D
+// Targets, clears, the resolve, tiling. The engine calls SetRenderTarget through 0x826F70C8 (b 0x826F6AA8). The 3D
 // scene is drawn first; the final composite is a tiling bracket of two tiles side by side (640x720), which EndTiling
 // resolves into the front buffer (NativeXRenderer's D167-D170).
-NATIVE_X_RENDERER_HOOK(826B7958, SetRenderTarget)
-NATIVE_X_RENDERER_HOOK(826B7CA0, SetDepthStencilSurface)
-NATIVE_X_RENDERER_HOOK(826BDAA8, Clear)  // calls ClearF
-NATIVE_X_RENDERER_HOOK(826BD980, ClearF)
-NATIVE_X_RENDERER_HOOK(826B8700, Resolve)
-NATIVE_X_RENDERER_HOOK(826C6DE0, BeginTiling)
-NATIVE_X_RENDERER_HOOK(826C7270, EndTiling)
-NATIVE_X_RENDERER_HOOK(826C6C70, SetPredication)
-NATIVE_X_RENDERER_HOOK(826B7828, SetViewport)  // D3DVIEWPORT9 (integers), stored as floats at +12648
-NATIVE_X_RENDERER_HOOK(826B6FF8, SetScissorRect)
+NATIVE_X_RENDERER_HOOK(826F6AA8, SetRenderTarget)
+NATIVE_X_RENDERER_HOOK(826F6DF0, SetDepthStencilSurface)
+NATIVE_X_RENDERER_HOOK(826FCBF8, Clear)  // calls ClearF
+NATIVE_X_RENDERER_HOOK(826FCAD0, ClearF)
+NATIVE_X_RENDERER_HOOK(826F7850, Resolve)
+NATIVE_X_RENDERER_HOOK(82706060, BeginTiling)
+NATIVE_X_RENDERER_HOOK(827063E0, EndTiling)
+NATIVE_X_RENDERER_HOOK(82705EF0, SetPredication)
+NATIVE_X_RENDERER_HOOK(826F6978, SetViewport)  // D3DVIEWPORT9 (integers), stored as floats at +12648
+NATIVE_X_RENDERER_HOOK(826F6148, SetScissorRect)
 
 // Shaders, vertex input, textures, constants. The engine also writes single VS/PS constants and sampler-state patches
 // straight into the device and sets their dirty bits itself; no command-buffer packets of its own.
-NATIVE_X_RENDERER_HOOK(826C0E78, SetVertexShader)
-NATIVE_X_RENDERER_HOOK(826C0BC0, SetPixelShader)
-NATIVE_X_RENDERER_HOOK(826C1048, SetVertexDeclaration)
-NATIVE_X_RENDERER_HOOK(826B70F0, SetStreamSource)
-NATIVE_X_RENDERER_HOOK(826B7210, SetIndices)
-NATIVE_X_RENDERER_HOOK(826B48B8, SetTexture)
-NATIVE_X_RENDERER_HOOK(826C0840, SetVertexShaderConstantF)
-NATIVE_X_RENDERER_HOOK(826C0920, SetPixelShaderConstantF)
+NATIVE_X_RENDERER_HOOK(826FFFC8, SetVertexShader)
+NATIVE_X_RENDERER_HOOK(826FFD10, SetPixelShader)
+NATIVE_X_RENDERER_HOOK(82700198, SetVertexDeclaration)
+NATIVE_X_RENDERER_HOOK(826F6240, SetStreamSource)
+NATIVE_X_RENDERER_HOOK(826F6360, SetIndices)
+NATIVE_X_RENDERER_HOOK(826F3A08, SetTexture)
+NATIVE_X_RENDERER_HOOK(826FF990, SetVertexShaderConstantF)
+NATIVE_X_RENDERER_HOOK(826FFA70, SetPixelShaderConstantF)
 
 // Resources the CPU writes.
-NATIVE_X_RENDERER_HOOK(826B1D70, VertexBufferLock)
-NATIVE_X_RENDERER_HOOK(826B1DC0, VertexBufferUnlock)
-NATIVE_X_RENDERER_HOOK(826B1E80, IndexBufferLock)
-NATIVE_X_RENDERER_HOOK(826B1EC8, IndexBufferUnlock)
-NATIVE_X_RENDERER_HOOK(826B2948, TextureUnlock)
-NATIVE_X_RENDERER_HOOK(826C97C0, FlushCpuRange)
-// The common texture lock (kind 14 of the buffers' sub_826B1618): LockRect (sub_826B3BE8), a surface's LockRect
-// (sub_826B4828) and the cube's (sub_826B3C78) go through it; r6 the level, r7 the flags. The characters' faces and the
-// instruments' finishes are drawn on the GPU and locked with D3DLOCK_READONLY from sub_82610690 (0x82610798) to be
+NATIVE_X_RENDERER_HOOK(826F0EC0, VertexBufferLock)
+NATIVE_X_RENDERER_HOOK(826F0F10, VertexBufferUnlock)
+NATIVE_X_RENDERER_HOOK(826F0FD0, IndexBufferLock)
+NATIVE_X_RENDERER_HOOK(826F1018, IndexBufferUnlock)
+NATIVE_X_RENDERER_HOOK(826F1A98, TextureUnlock)
+NATIVE_X_RENDERER_HOOK(82708930, FlushCpuRange)
+// The common texture lock (kind 14 of the buffers' sub_826F0768): LockRect (sub_826F2D38), a surface's LockRect
+// (sub_826F3978) and the cube's (sub_826F2DC8) go through it; r6 the level, r7 the flags. The characters' faces and the
+// instruments' finishes are drawn on the GPU and locked with D3DLOCK_READONLY from sub_82644368 (0x82644470) to be
 // read: NativeXRenderer copies their resolves back into guest memory first (D171).
-NATIVE_X_RENDERER_HOOK(826B3B10, TextureLock)
+NATIVE_X_RENDERER_HOOK(826F2C60, TextureLock)
 
-// Segments, GPR allocation, queries, the frame. Swap is sub_826C6170 (Synchronize, 0x826C6658, is `li r4,0; b Swap`);
-// Present (sub_826C6660) calls VdSwap at 0x826C68C8.
-NATIVE_X_RENDERER_HOOK(826C9008, KickSegment)
-NATIVE_X_RENDERER_HOOK(826C8D28, NewSegment)
-NATIVE_X_RENDERER_HOOK(826C11D8, SetShaderGPRAllocation)
-NATIVE_X_RENDERER_HOOK(826B9950, QueryIssue)
-NATIVE_X_RENDERER_HOOK(826B9BD8, QueryGetData)
-NATIVE_X_RENDERER_HOOK(826C6170, Swap)
-NATIVE_X_RENDERER_HOOK(826C6660, Present)
+// Segments, GPR allocation, queries, the frame. Swap is sub_827052C0 (Synchronize, 0x827057A8, is `li r4,0; b Swap`);
+// Present (sub_827057B0) calls VdSwap at 0x82705A18.
+NATIVE_X_RENDERER_HOOK(82708178, KickSegment)
+NATIVE_X_RENDERER_HOOK(82707E98, NewSegment)
+NATIVE_X_RENDERER_HOOK(82700328, SetShaderGPRAllocation)
+NATIVE_X_RENDERER_HOOK(826F8AA0, QueryIssue)
+NATIVE_X_RENDERER_HOOK(826F8D28, QueryGetData)
+NATIVE_X_RENDERER_HOOK(827052C0, Swap)
+NATIVE_X_RENDERER_HOOK(827057B0, Present)
 
 namespace rb2 {
 
@@ -134,19 +134,19 @@ const native_x_renderer::Profile& NativeXRendererProfile() {
     o.surface_height_minus_one = {3, 15};
     o.buffer_address = 24;
     o.buffer_size = 28;
-    // Antialiasing (FXAA, SMAA: D41). The scene renderer (sub_82610094's caller chain) draws the 3D scene into the
-    // 1280x720 target 0x414255d0 and resolves its depth (0x8260C9A4) and then its color (0x8260C9D4, flags 0x300); a
+    // Antialiasing (FXAA, SMAA: D41). The scene renderer (sub_82643D6C's caller chain) draws the 3D scene into the
+    // 1280x720 target 0x414255d0 and resolves its depth (0x826406A4) and then its color (0x826406D4, flags 0x300); a
     // full-screen pass (the post-processing with the film grain, which also reads the previous frame's result) draws
-    // over it and is resolved at 0x8260CA24; the tiled composite then draws the HUD, the highway and the menus over that.
+    // over it and is resolved at 0x82640724; the tiled composite then draws the HUD, the highway and the menus over that.
     // The color copy before the post-processing is antialiased: the grain is not taken for edges. Once a frame, only in
     // frames with a 3D scene (the loading screens have none).
-    p.scene_resolve_caller = 0x8260C9D4;
+    p.scene_resolve_caller = 0x826406D4;
     // Ambient occlusion (native_x_renderer_ao, library D178, D184): the main 3D view is found from the draws (D119) and
     // ends at the same copy, once a frame with a scene (436 of 436 in the trace rb2_048); the highway and the HUD are
     // drawn after it, in the tiled composite, so they get none. The scene's depth is D24FS8, 1x, the color's size. The
     // game has no occlusion of its own. The reach in the game's units, inches here (a character is about 72 units
     // tall): 18, about 46 cm (GH Warriors of Rock's 0.5 m). local_docs/evidence/16/ao-dof.md.
-    p.upscale_resolve_caller = 0x8260C9D4;
+    p.upscale_resolve_caller = 0x826406D4;
     p.ao_radius = 18.0f;
     // Ultrawide (src/widescreen.cpp): the game's perspective cameras that draw to the screen are widened by
     // AspectFactor(), so NativeXRenderer fills a wider output (D43) instead of showing 16:9 with bars.

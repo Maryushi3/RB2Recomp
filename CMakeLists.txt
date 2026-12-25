@@ -68,6 +68,7 @@ set(RB2_SOURCES
     src/audio_barrier.cpp
     src/autoplay.cpp
     src/controller_layout.cpp
+    src/deluxe.cpp
     src/boot.cpp
     src/fence_stamps.cpp
     src/framerate.cpp
@@ -81,9 +82,7 @@ set(RB2_SOURCES
     src/options.cpp
     src/quit_prompt.cpp
     src/screen_fx.cpp
-    src/song_key.cpp
     src/startup.cpp
-    src/usb_mic_events.cpp
     src/vocals.cpp
     src/widescreen.cpp
 )

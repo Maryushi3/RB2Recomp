@@ -4,10 +4,10 @@
 // screen has no `back`, so B does nothing there on the console. The main menu, `main_screen`, has `(back
 // splash_screen)`: B goes back to the title, as on the console (no prompt there; B again on the title asks).
 //
-// The screens are Milo's UIManager, TheUI, a static object at 0x82A62F80 (its handler sub_822BA3E8 answers
+// The screens are Milo's UIManager, TheUI, a static object at 0x82AB5958 (its handler sub_822CCAF8 answers
 // `current_screen`, `in_transition`, `bottom_screen` from these fields): +40 the transition's state (0 none), +48 the
 // pushed screens (a std::list whose sentinel is itself while empty: dialogs pushed over a screen), +64 the current
-// screen, whose Hmx::Object name is the char* at +24 (Object's handler sub_8261F4A8). The SDK tests the condition when
+// screen, whose Hmx::Object name is the char* at +24 (Object's handler sub_826556B0). The SDK tests the condition when
 // a press of B begins, on the thread that reads the pads (the game's main loop), so the fields are read where they are
 // written.
 
@@ -24,7 +24,7 @@
 
 namespace {
 
-constexpr uint32_t kTheUI = 0x82A62F80;
+constexpr uint32_t kTheUI = 0x82AB5958;
 constexpr uint32_t kTransitionState = kTheUI + 40;
 constexpr uint32_t kPushedScreens = kTheUI + 48;
 constexpr uint32_t kCurrentScreen = kTheUI + 64;

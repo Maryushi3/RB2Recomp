@@ -1,11 +1,11 @@
 // rb2 - the game's waits for the GPU without spinning (docs/cpu-gpu-waits.md).
 //
-// The XDK's D3D library waits for the GPU in six loops (sub_826C6660 in the present, sub_826C88D8 on a fence,
-// sub_826C7B60, sub_826C7BF8, sub_826CC700, sub_826CC928): each fills a record on its stack (sub_826BBF90: the device,
-// the GPU's position, the start tick) and calls sub_826BC0A0 for every check while its condition is still false
+// The XDK's D3D library waits for the GPU in six loops (sub_827057B0 in the present, sub_82707A48 on a fence,
+// sub_82706CD0, sub_82706D68, sub_8270B870, sub_8270BA98): each fills a record on its stack (sub_826FB0E0: the device,
+// the GPU's position, the start tick) and calls sub_826FB1F0 for every check while its condition is still false
 // (a delay of 32 db16cyc, then a hang check: no progress for 5000 ticks is a hang). On the console that costs nothing;
 // here the main thread spent its idle time there and kept a core at 99 % at the title, in the menus and in a song
-// (local_docs/01, 02). The hook at sub_826BC0A0's entry spins briefly (a short wait is unchanged) and then sleeps in
+// (local_docs/01, 02). The hook at sub_826FB1F0's entry spins briefly (a short wait is unchanged) and then sleeps in
 // slices, as Kameo's, GRAW's, POTCAWE's and the Guitar Hero games' do (GH Warriors of Rock's GHWoRGpuWaitHook, the same
 // six loops in a newer XDK).
 
@@ -39,7 +39,7 @@ thread_local WaitState t_gpu_wait;
 
 }  // namespace
 
-// [[midasm_hook]] at the entry of sub_826BC0A0: a check of a D3D wait for the GPU whose condition is still false.
+// [[midasm_hook]] at the entry of sub_826FB1F0: a check of a D3D wait for the GPU whose condition is still false.
 void RB2GpuWaitHook() {
   const int32_t sleep_us = REXCVAR_GET(rb2_gpu_wait_sleep_us);
   if (sleep_us <= 0) {

@@ -9,27 +9,27 @@
 //
 // What counts frames instead of time is corrected here, where it is found (local_docs/10-frame-rate.md):
 // - The looks' emulated film frame rate (the screen effects' "Film frame rate", src/screen_fx.cpp) draws the stage
-//   once in a cycle of 120 / fps half frames of a 60 Hz console (sub_821E3970: for 24, 2 and 3 frames in turn), so it
-//   is given fps * 60 / VblankRate(). The cycle's frames are told apart by the process command (sub_821E3A58, kept at
+//   once in a cycle of 120 / fps half frames of a 60 Hz console (sub_821F4098: for 24, 2 and 3 frames in turn), so it
+//   is given fps * 60 / VblankRate(). The cycle's frames are told apart by the process command (sub_821F4180, kept at
 //   [TheRnd+284]): the first draws the world (1), the second the characters and the post-processing (2), the others
-//   nothing (0). The world's poll (sub_822F0190: the characters, their hair, the camera's shots) runs in every frame
+//   nothing (0). The world's poll (sub_82302CD0: the characters, their hair, the camera's shots) runs in every frame
 //   but the first of a cycle: on the console 36 times a second with a look of 24, here in most frames (135 a second
 //   at 160). The hair and the camera shake take the look's emulate_fps as the rate they are polled at, so with the
 //   film frame rate on they are given what makes them as fast as on the console (1.5 times a look of 24's rate).
-// - CharHair (CharHair::Poll, sub_823E06E8): the characters' hair, and whatever else hangs and sways (the menus'
-//   banners, the birds' wings). One simulation step a frame (Simulate, sub_823DEF90, given the 60 frames a second it
+// - CharHair (CharHair::Poll, sub_823F3C98): the characters' hair, and whatever else hangs and sways (the menus'
+//   banners, the birds' wings). One simulation step a frame (Simulate, sub_823F2540, given the 60 frames a second it
 //   assumes, or the look's emulate_fps), its stiffness, inertia and friction applied per step. Its points are kept in
 //   world space and its bones are placed from them in every frame, by the step or, with the game's time stopped, by
-//   sub_823DF850: in a frame that does neither the bones are where their parents carry them, another pose. The hook
+//   sub_823F2E00: in a frame that does neither the bones are where their parents carry them, another pose. The hook
 //   steps it 60 times a second of real time (0, 1 or 2 steps a frame) and places the bones in every frame, between the
 //   points of the last two steps by the time since the last one: what sways moves in every frame, not 60 times a
 //   second under a higher frame rate. With the film frame rate off it is given 60, not the look's 24, since the
 //   characters are then updated in every frame (at 60 FPS too: the hair of the looks with an emulated rate moved 2.5
 //   times too fast with that rate off); with it on, the look's 24 and the console's 36 steps a second.
-// - The camera shake (sub_82328590, a shot's): its spring steps by 60 / fps a call (0x823287C0, fps the look's
-//   emulate_fps or 60) and kicks with a fixed chance a call (its f1, compared at 0x823285FC). Given the rate it is
+// - The camera shake (sub_8233B198, a shot's): its spring steps by 60 / fps a call (0x8233B3C8, fps the look's
+//   emulate_fps or 60) and kicks with a fixed chance a call (its f1, compared at 0x8233B204). Given the rate it is
 //   really called at: the vertical blank's, or with the film frame rate on the world's polls here over the console's.
-// - The menus' button legend (HelpBarPanel, sub_824E10B0 -> sub_824DFFF8 for each of its 9 slots): its icons switch
+// - The menus' button legend (HelpBarPanel, sub_824FEA28 -> sub_824FD970 for each of its 9 slots): its icons switch
 //   after switch_frames calls and fade by fade_anim_speed a call. RB2HelpBarSlot runs a slot once per 1/60 s of frames.
 
 #include "framerate.h"
@@ -77,15 +77,15 @@ uint8_t* GuestBase() {
   return kernel && kernel->memory() ? kernel->memory()->virtual_membase() : nullptr;
 }
 
-constexpr uint32_t kCurrentLook = 0x82A5DDB4;  // RndPostProc's selected look (sub_821E3270)
+constexpr uint32_t kCurrentLook = 0x82AB0394;  // RndPostProc's selected look (sub_821F3998)
 constexpr uint32_t kLookEmulateFps = 336;
 // TheTaskMgr: its timelines at +40, the first one's seconds at +16 and the frame before's at +20 (DeltaSeconds,
-// sub_8261AA00).
-constexpr uint32_t kTaskMgr = 0x82B092B0;
+// sub_82650BF0).
+constexpr uint32_t kTaskMgr = 0x82B5C6B8;
 // CharHair, from Poll's this (its RndPollable part, 8 bytes into the object Simulate is given).
 constexpr uint32_t kHairObject = 8;         // back to the object
 constexpr uint32_t kHairStrands = 40;       // the strands' begin and end
-constexpr uint32_t kHairPrewarm = 56;       // steps a reset owes (sub_823E04D8): the next Poll starts from the bones
+constexpr uint32_t kHairPrewarm = 56;       // steps a reset owes (sub_823F3A88): the next Poll starts from the bones
 constexpr uint32_t kHairUsesLookRate = 61;  // byte, the look's emulate_fps taken as its rate
 constexpr uint32_t kStrandSize = 136, kStrandRoot = 8, kStrandPoints = 16;  // its root; its points' begin and end
 constexpr uint32_t kPointSize = 112;        // a point: its position (x, y, z) first
@@ -128,7 +128,7 @@ bool CharactersAtLookRate(const uint8_t* base) { return REXCVAR_GET(rb2_fx_low_f
 bool AboveSixty() { return rb2::VblankRate() > 60.5; }
 
 // The world's polls a second with the film frame rate given `fps`, at `rate` frames a second: every frame but one of
-// its cycle (sub_821E3970: round(120 / fps) half frames; under 2 frames it has none and every frame is polled).
+// its cycle (sub_821F4098: round(120 / fps) half frames; under 2 frames it has none and every frame is polled).
 double WorldPolls(double fps, double rate) {
   const double cycle = std::floor(120.0 / std::clamp(std::floor(fps + 0.5), 1.0, 60.0) + 0.5) / 2.0;
   return cycle < 2.0 ? rate : rate * (1.0 - 1.0 / cycle);
@@ -155,9 +155,9 @@ uint32_t StepsAt60(uint32_t object) {
 }  // namespace
 
 
-REX_EXTERN(__imp__sub_823E06E8);
-REX_EXTERN(__imp__sub_823DF850);
-REX_EXTERN(__imp__sub_824DFFF8);
+REX_EXTERN(__imp__sub_823F3C98);
+REX_EXTERN(__imp__sub_823F2E00);
+REX_EXTERN(__imp__sub_824FD970);
 
 namespace {
 
@@ -193,10 +193,10 @@ void ReadHairPoints(const uint8_t* base, uint32_t hair, std::vector<HairPoint>& 
   }
 }
 
-// The bones placed from the points as they are (sub_823DF850, what Poll does with the game's time stopped).
+// The bones placed from the points as they are (sub_823F2E00, what Poll does with the game's time stopped).
 void PlaceHairBones(PPCContext& ctx, uint8_t* base, uint32_t hair) {
   ctx.r3.u32 = hair - kHairObject;
-  __imp__sub_823DF850(ctx, base);
+  __imp__sub_823F2E00(ctx, base);
 }
 
 // The bones placed between the points before the last step and the points now, `part` of the way.
@@ -237,7 +237,7 @@ void PollHair(PPCContext& ctx, uint8_t* base, uint32_t hair, double rate) {
   state.polled = now;
   const auto poll = [&] {
     ctx.r3.u32 = hair;
-    __imp__sub_823E06E8(ctx, base);
+    __imp__sub_823F3C98(ctx, base);
   };
   // Not polled in every frame, or reset (its points taken from the bones again): a step, as the game does.
   if (gap > kEveryFrame || int32_t(LoadWord(base, hair + kHairPrewarm)) > 0) {
@@ -269,15 +269,15 @@ void PollHair(PPCContext& ctx, uint8_t* base, uint32_t hair, double rate) {
 
 }  // namespace
 
-// CharHair::Poll (sub_823E06E8): one simulation step.
-REX_HOOK_RAW(sub_823E06E8) {
+// CharHair::Poll (sub_823F3C98): one simulation step.
+REX_HOOK_RAW(sub_823F3C98) {
   const uint32_t hair = ctx.r3.u32;
   if (CharactersAtLookRate(base) && base[hair + kHairUsesLookRate]) {
     // Given the look's rate, and polled with the world: as many steps a second as on the console.
     if (AboveSixty()) {
       PollHair(ctx, base, hair, ConsoleWorldPolls(base));
     } else {
-      __imp__sub_823E06E8(ctx, base);
+      __imp__sub_823F3C98(ctx, base);
     }
     return;
   }
@@ -289,12 +289,12 @@ REX_HOOK_RAW(sub_823E06E8) {
   if (AboveSixty()) {
     PollHair(ctx, base, hair, 60.0);
   } else {
-    __imp__sub_823E06E8(ctx, base);
+    __imp__sub_823F3C98(ctx, base);
   }
   if (hide) StoreWord(base, look + kLookEmulateFps, look_fps);
 }
 
-// 0x823285FC (sub_82328590, fcmpu cr6,f1,f29): a shake's chance of a kick in this call, meant for the rate the game
+// 0x8233B204 (sub_8233B198, fcmpu cr6,f1,f29): a shake's chance of a kick in this call, meant for the rate the game
 // expects to call it at (the look's emulated rate, else 60), given for the rate it is called at.
 void RB2ShakeKickHook(PPCRegister& f29) {
   const uint8_t* base = GuestBase();
@@ -309,7 +309,7 @@ void RB2ShakeKickHook(PPCRegister& f29) {
   f29.f64 = 1.0 - std::pow(1.0 - chance, expected / rate);
 }
 
-// 0x823287C4 (sub_82328590, after fdivs f30,f31,f0): the shake's spring step in 60 Hz steps a call, 60 / the rate it
+// 0x8233B3CC (sub_8233B198, after fdivs f30,f31,f0): the shake's spring step in 60 Hz steps a call, 60 / the rate it
 // is called at; with the film frame rate on, the game's 60 / the look's rate for one of the console's polls.
 void RB2ShakeStepHook(PPCRegister& f30) {
   const uint8_t* base = GuestBase();
@@ -321,16 +321,16 @@ void RB2ShakeStepHook(PPCRegister& f30) {
   f30.f64 = 60.0 / rb2::VblankRate();
 }
 
-// HelpBarPanel's slot (sub_824DFFF8): one 60 Hz step of its icon switch and fades.
-REX_HOOK_RAW(sub_824DFFF8) {
+// HelpBarPanel's slot (sub_824FD970): one 60 Hz step of its icon switch and fades.
+REX_HOOK_RAW(sub_824FD970) {
   const uint32_t slot = ctx.r3.u32;
   if (!AboveSixty()) {
-    __imp__sub_824DFFF8(ctx, base);
+    __imp__sub_824FD970(ctx, base);
     return;
   }
   const uint32_t steps = StepsAt60(slot);
   for (uint32_t i = 0; i < steps; ++i) {
     ctx.r3.u32 = slot;
-    __imp__sub_824DFFF8(ctx, base);
+    __imp__sub_824FD970(ctx, base);
   }
 }

@@ -1,6 +1,6 @@
 // rb2 - the D3D fence stamps written where the page watches do not see them (docs/fence-stamps.md).
 //
-// When SetStreamSource (sub_826B70F0) or SetIndices (sub_826B7210) unbinds a vertex or index buffer, D3D writes the
+// When SetStreamSource (sub_826F6240) or SetIndices (sub_826F6360) unbinds a vertex or index buffer, D3D writes the
 // device's current fence ([dev+10908]) into the buffer's header (resource + 8), to know later when the GPU is done
 // with it. The headers sit in physical memory, next to vertex data and inside textures' packed mip tails, and the
 // renderers watch physical memory for the game's writes: each stamp on a watched page faults on the game's render
@@ -53,8 +53,8 @@ bool StoreUnwatched(uint32_t address, uint32_t value) {
 
 }  // namespace
 
-// stw r11,8(r28) at 0x826B7180 (SetStreamSource: the stream's previous vertex buffer; r11 = [dev+10908] at 0x826B7174).
+// stw r11,8(r28) at 0x826F62D0 (SetStreamSource: the stream's previous vertex buffer; r11 = [dev+10908] at 0x826F62C4).
 bool RB2StreamFenceHook(PPCRegister& r11, PPCRegister& r28) { return StoreUnwatched(r28.u32 + 8, r11.u32); }
 
-// stw r11,8(r30) at 0x826B723C (SetIndices: the previous index buffer; r11 = [dev+10908] at 0x826B7230).
+// stw r11,8(r30) at 0x826F638C (SetIndices: the previous index buffer; r11 = [dev+10908] at 0x826F6380).
 bool RB2IndicesFenceHook(PPCRegister& r11, PPCRegister& r30) { return StoreUnwatched(r30.u32 + 8, r11.u32); }

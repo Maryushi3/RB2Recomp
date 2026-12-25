@@ -2,18 +2,18 @@
 //
 // Milo (Harmonix's engine) still has the joypad guitar of its Guitar Hero days: config/beatmatch_controller.dta's
 // `(joypad_guitar (slots kPad_L2 0 kPad_L1 1 kPad_R1 2 kPad_R2 3 kPad_X 4) (force_mercury kPad_Select))`, the frets on
-// LT, LB, RB, RT and A (the game's XInput table at 0x8207F598: LT is kPad_L2, LB kPad_L1, RB kPad_R1, RT kPad_R2, A
-// kPad_X, Back kPad_Select), played by JoypadGuitarController (vtable 0x820DD3F4). Its button
-// handler (sub_82660000) calls the BeatMatcher's FretDown and then Swing for each fret pressed: a fret pressed strums,
+// LT, LB, RB, RT and A (the game's XInput table at 0x82081580: LT is kPad_L2, LB kPad_L1, RB kPad_R1, RT kPad_R2, A
+// kPad_X, Back kPad_Select), played by JoypadGuitarController (vtable 0x820E597C). Its button
+// handler (sub_826964C0) calls the BeatMatcher's FretDown and then Swing for each fret pressed: a fret pressed strums,
 // as in Guitar Hero III; a fret let go only lifts it. Back holds the mercury switch (the tilt: Overdrive)
 // while pressed. The game never picks it on this console: joypad.dta gives the Xbox controller (hx_xbox) the vocals,
 // so src/startup.cpp has the SDK report a controller as a guitar (gamepad_subtype), which the game plays as an Xbox 360
 // guitar (ro_guitar_xbox: GuitarController, frets on A, B, Y, X and LB, strumming on the D-pad).
 //
-// The controller type: sub_825BC3D8(out, mapping, user) gives a player's (joypad.dta's controller_mapping of the device
+// The controller type: sub_825EFB28(out, mapping, user) gives a player's (joypad.dta's controller_mapping of the device
 // type of its pad: ro_guitar_xbox for a guitar), and every caller builds the player's beat matcher with it:
-// sub_82649FE0 makes the controller (beatmatcher.dta's beatmatch_controller_mapping: joypad_guitar -> joypad_guitar,
-// the JoypadGuitarController, with its slots), sub_82664E88 the track watcher (joypad_guitar -> guitar: the same
+// sub_8267E028 makes the controller (beatmatcher.dta's beatmatch_controller_mapping: joypad_guitar -> joypad_guitar,
+// the JoypadGuitarController, with its slots), sub_826992D8 the track watcher (joypad_guitar -> guitar: the same
 // GuitarTrackWatcherImpl as a guitar's, so the note rules, HOPOs and sustains stay the game's). For a pad on Guitar
 // Hero III's layout (the SDK's PlaysGh3Layout: the launcher's Play style, gamepad_guitar_layout,
 // gamepad_device_guitar_layout, keyboard_guitar_layout) whose type is a guitar's, the hook answers joypad_guitar. It is
@@ -22,7 +22,7 @@
 // In a song the SDK gives such a pad on its song buttons (gamepad_song_binds; the keyboard's keys as the same
 // buttons): frets on LT, LB, RB, RT and A, Back for the switch (Star Power's row: Overdrive), the whammy bar on a
 // stick (or as the right stick's X for a button). JoypadGuitarController reads its whammy bar from the left stick's Y
-// alone (sub_8265FF88, JoypadData +16): the hook reads it from whichever stick is pushed furthest from its centre. It
+// alone (sub_82696448, JoypadData +16): the hook reads it from whichever stick is pushed furthest from its centre. It
 // has no tilt (no mercury poll), so moving a stick never deploys Overdrive.
 //
 // "In a song" (the SDK's tap gate, which also allows the strum switch, mnk_tap_target and gamepad_tap_target, so that a
@@ -54,8 +54,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// "joypad_guitar" in the image (sub_82649FE0 and sub_82664E88 compare the mapping's answer with it).
-constexpr uint32_t kJoypadGuitarName = 0x820DA158;
+// "joypad_guitar" in the image (sub_8267E028 and sub_826992D8 compare the mapping's answer with it).
+constexpr uint32_t kJoypadGuitarName = 0x820E2428;
 // The controller types that beatmatcher.dta maps to the guitar's controller (GuitarController).
 constexpr std::array<std::string_view, 6> kGuitarTypes = {"guitar",        "ro_guitar_xbox", "hx_guitar_ps3",
                                                           "ro_guitar_ps3", "wii_guitar",     "wii_roguitar"};
@@ -64,7 +64,7 @@ constexpr uint32_t kJoypadSticks = 12;
 // The game's controller ports.
 constexpr int32_t kPorts = 4;
 
-// The pad of the player whose controller type sub_825BC3D8 is finding (-1: none, a remote player), from its mid-hook.
+// The pad of the player whose controller type sub_825EFB28 is finding (-1: none, a remote player), from its mid-hook.
 thread_local int32_t t_pad = -1;
 
 // The interned Symbol of "joypad_guitar" (0 until first made; Milo never frees a symbol).
@@ -115,8 +115,8 @@ bool InSong() {
 
 }  // namespace
 
-REX_EXTERN(__imp__sub_825BC3D8);
-REX_EXTERN(sub_822DF4F8);  // Symbol::Symbol(const char*): r3 the symbol, r4 the text
+REX_EXTERN(__imp__sub_825EFB28);
+REX_EXTERN(sub_822F2930);  // Symbol::Symbol(const char*): r3 the symbol, r4 the text
 
 namespace {
 
@@ -129,7 +129,7 @@ uint32_t JoypadGuitarSymbol(PPCContext& ctx, uint8_t* base) {
   Store32(base, slot, 0);
   ctx.r3.u64 = slot;
   ctx.r4.u64 = kJoypadGuitarName;
-  sub_822DF4F8(ctx, base);
+  sub_822F2930(ctx, base);
   ctx.r1.u64 = sp;
   const uint32_t symbol = Load32(base, slot);
   if (SymbolText(base, symbol) != "joypad_guitar") {
@@ -142,14 +142,14 @@ uint32_t JoypadGuitarSymbol(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace
 
-// [[midasm_hook]] 0x825BC480 (sub_825BC3D8, after bl 0x82476fa8: r4 the player's pad, -1 for none).
+// [[midasm_hook]] 0x825EFBD0 (sub_825EFB28, after bl 0x8248C798: r4 the player's pad, -1 for none).
 void RB2ControllerPadHook(PPCRegister& r4) { t_pad = r4.s32; }
 
-// sub_825BC3D8(r3 out, r4 mapping, r5 user): the player's controller type into *out; returns out.
-REX_HOOK_RAW(sub_825BC3D8) {
+// sub_825EFB28(r3 out, r4 mapping, r5 user): the player's controller type into *out; returns out.
+REX_HOOK_RAW(sub_825EFB28) {
   const uint32_t out = ctx.r3.u32;
   t_pad = -1;
-  __imp__sub_825BC3D8(ctx, base);
+  __imp__sub_825EFB28(ctx, base);
   const int32_t pad = t_pad;
   t_pad = -1;
   if (pad < 0 || pad >= kPorts) return;
@@ -167,7 +167,7 @@ REX_HOOK_RAW(sub_825BC3D8) {
   ctx.r3.u64 = out;
 }
 
-// [[midasm_hook]] 0x8265FFC8 (sub_8265FF88, JoypadGuitarController's whammy bar: r3 the pad's JoypadData, f13 its left
+// [[midasm_hook]] 0x82696488 (sub_82696448, JoypadGuitarController's whammy bar: r3 the pad's JoypadData, f13 its left
 // stick's Y, which the game then takes if above 0): the stick pushed furthest from its centre, past a sixth of the way
 // (a stick's drift), from 0 to 1.
 void RB2JoypadWhammyHook(PPCRegister& r3, PPCRegister& f13) {
