@@ -250,59 +250,8 @@ int PatchDetails(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32
   return done;
 }
 
-// Whether a song's notes have a tom marker: PART DRUMS' notes 110 to 112.
-bool HasToms(std::span<const uint8_t> mid) {
-  auto big = [&](size_t at) {
-    return uint32_t(mid[at]) << 24 | uint32_t(mid[at + 1]) << 16 | uint32_t(mid[at + 2]) << 8 | uint32_t(mid[at + 3]);
-  };
-  if (mid.size() < 14 || std::memcmp(mid.data(), "MThd", 4) != 0) return false;
-  for (size_t at = 14; at + 8 <= mid.size();) {
-    const size_t begin = at + 8, end = std::min(mid.size(), begin + big(at + 4));
-    at = end;
-    size_t p = begin;
-    auto number = [&] {
-      uint32_t value = 0;
-      while (p < end) {
-        const uint8_t byte = mid[p++];
-        value = value << 7 | (byte & 0x7F);
-        if (byte < 0x80) break;
-      }
-      return value;
-    };
-    bool drums = false;
-    uint8_t status = 0;
-    while (p < end) {
-      number();  // the time since the last event
-      if (p >= end) break;
-      if (mid[p] == 0xFF) {
-        if (p + 1 >= end) break;
-        const uint8_t kind = mid[p + 1];
-        p += 2;
-        const size_t length = std::min<size_t>(number(), end - p);
-        if (kind == 3) {
-          drums = std::string_view(reinterpret_cast<const char*>(mid.data() + p), length) == "PART DRUMS";
-        }
-        p += length;
-      } else if (mid[p] == 0xF0 || mid[p] == 0xF7) {
-        ++p;
-        const size_t length = std::min<size_t>(number(), end - p);
-        p += length;
-      } else {
-        if (mid[p] & 0x80) status = mid[p++];
-        const uint8_t kind = status >> 4;
-        if (kind < 8) break;  // not an event: a damaged track
-        const size_t length = kind == 12 || kind == 13 ? 1 : 2;
-        if (p + length > end) break;
-        if (drums && kind == 9 && mid[p] >= 110 && mid[p] <= 112 && mid[p + 1] != 0) return true;
-        p += length;
-      }
-    }
-  }
-  return false;
-}
-
 std::mutex g_mutex;
-std::set<std::string, std::less<>> g_network_pro;  // the Rock Band Network's songs with tom markers
+std::set<std::string, std::less<>> g_network_pro;  // the Rock Band Network's songs with tom markers, their own or added
 
 std::string Upper(std::string_view text) {
   std::string upper(text);
@@ -326,10 +275,11 @@ void LookUp(rex::filesystem::Entry& folder, int& songs, int& pro) {
     file->Destroy();
     if (status != X_STATUS_SUCCESS || read != data.size()) continue;
     ++songs;
-    if (!HasToms(data)) continue;
+    const std::string song = name.substr(0, name.size() - 4);
+    if (rb2::TomMarkers(data).empty() && rb2::AddedTomMarkers(song).empty()) continue;
     ++pro;
     std::lock_guard lock(g_mutex);
-    g_network_pro.insert(name.substr(0, name.size() - 4));
+    g_network_pro.insert(song);
   }
 }
 
@@ -341,7 +291,7 @@ void LookUpNetworkSongs(std::vector<std::filesystem::path> packages) {
     if (!device.Initialize()) continue;
     if (auto* root = device.ResolvePath("")) LookUp(*root, songs, pro);
   }
-  REXLOG_INFO("[pro drums] Rock Band Network songs with cymbals of their own: {} of {}, in {} ms", pro, songs,
+  REXLOG_INFO("[pro drums] Rock Band Network songs that tell cymbals from toms: {} of {}, in {} ms", pro, songs,
               std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
 }
 

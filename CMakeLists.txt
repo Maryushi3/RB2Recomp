@@ -81,6 +81,7 @@ set(RB2_SOURCES
     src/native_x_renderer_rb2.cpp
     src/options.cpp
     src/pro_drums.cpp
+    src/pro_drums_charts.cpp
     src/pro_drums_menu.cpp
     src/quit_prompt.cpp
     src/screen_fx.cpp

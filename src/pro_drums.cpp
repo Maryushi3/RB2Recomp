@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,7 +53,8 @@ namespace {
 constexpr uint32_t kSongDb = 0x82B5B41C;  // TheSongDB: +4 the SongData
 
 constexpr uint32_t kSongDataTracks = 4;
-constexpr uint32_t kSongDataTomMaps = 92;    // per track: +4 / +8 a vector of {tick, mask}
+constexpr uint32_t kSongDataTrackInfos = 56;  // per track: +0 its name, a Symbol
+constexpr uint32_t kSongDataTomMaps = 92;    // per track: +4 / +8 a vector of {tick, mask}, {0, 0} the first
 constexpr uint32_t kSongDataGemDbs = 104;    // per difficulty: +0 the tracks' gem lists, their vector at +8
 constexpr uint32_t kSongDataMixDbs = 140;    // per difficulty: +0 the tracks' vectors of {tick, String}
 constexpr uint32_t kGemSize = 16;            // GameGem: +4 the tick, +12 the mask of lanes
@@ -109,8 +111,12 @@ const Settings& Get() {
 // The song that plays (or loads) is played on pro drums: the player's choice, taken when its notes are loaded.
 std::atomic<bool> g_pro{false};
 
-// The last song's .mid opened came from the Rock Band Network.
+// The song that plays (or loads) came from the Rock Band Network.
 std::atomic<bool> g_network_song{false};
+
+// The last .mid opened, without its ending, until its song is loaded: a song on the disc opens none.
+std::mutex g_song_mutex;
+std::string g_song_file;
 
 int LaneOf(uint8_t mask) {
   for (int lane = 0; lane < 8; ++lane) {
@@ -126,7 +132,7 @@ uint32_t TomMask(const uint8_t* base, uint32_t song, uint32_t track, int32_t tic
   const uint32_t map = maps ? Load32(base, maps + 4 * track) : 0;
   if (map == 0) return 0;
   const uint32_t begin = Load32(base, map + 4), end = Load32(base, map + 8);
-  if (begin == 0 || end <= begin) return 0;
+  if (begin == 0 || end <= begin + 8) return 0;  // the first entry alone: no markers
   marked = true;
   uint32_t low = 0, high = (end - begin) / 8;  // the last entry at or before the tick
   while (low < high) {
@@ -286,6 +292,8 @@ REX_EXTERN(sub_822F1B68);  // operator new
 REX_EXTERN(sub_82647300);  // DxMesh::Sync (r3 the mesh, r4 what changed)
 REX_EXTERN(sub_8263EE30);  // vector<D3DResource*>::push_back (r3 the vector, r4 the value's address)
 REX_EXTERN(sub_82490318);  // the JoypadData of a pad
+REX_EXTERN(sub_82686780);  // a track's tom map: a lane's toms start (r3 the map, r4 the tick, r5 the lane), in order
+REX_EXTERN(sub_826867F8);  // the same: they end
 
 namespace {
 
@@ -311,6 +319,26 @@ uint32_t MakeSymbol(PPCContext& ctx, uint8_t* base, std::string_view name) {
   base[at + 8 + name.size()] = 0;
   Call(ctx, base, sub_822F2930, at, at + 8);
   return Load32(base, at);
+}
+
+// The markers from the user data's folder pro_drums for a song that has none of its own.
+void AddTomMarkers(PPCContext& ctx, uint8_t* base, uint32_t song, const std::string& name) {
+  const uint32_t tracks = Load32(base, song + kSongDataTracks);
+  const uint32_t infos = Load32(base, song + kSongDataTrackInfos), maps = Load32(base, song + kSongDataTomMaps);
+  if (infos == 0 || maps == 0) return;
+  for (uint32_t track = 0; track < tracks && track < 64; ++track) {
+    const uint32_t info = Load32(base, infos + 4 * track), map = Load32(base, maps + 4 * track);
+    if (info == 0 || map == 0 || Text(base, Load32(base, info)) != "PART DRUMS") continue;
+    bool marked;
+    TomMask(base, song, track, 0, marked);
+    if (marked) return;
+    const std::vector<rb2::TomMarker> markers = rb2::AddedTomMarkers(name);
+    for (const rb2::TomMarker& marker : markers) {
+      Call(ctx, base, marker.on ? sub_82686780 : sub_826867F8, map, uint32_t(marker.tick), uint32_t(marker.lane));
+    }
+    REXLOG_INFO("[pro drums] {} has no tom markers of its own: {} added", name, markers.size());
+    return;
+  }
 }
 
 // The cymbals' widget for a pad's: drum_yellow.wid -> gem_yellow_hopo.wid, drum_star.wid -> star_hopo.wid,
@@ -452,8 +480,10 @@ namespace rb2 {
 
 void NoteSongFileOpened(std::string_view name) {
   if (!name.ends_with(".mid") && !name.ends_with(".MID")) return;
-  g_network_song.store(name.find("UGC_") != std::string_view::npos || name.find("ugc_") != std::string_view::npos,
-                       std::memory_order_relaxed);
+  name.remove_suffix(4);
+  if (const size_t slash = name.find_last_of("\\/:"); slash != std::string_view::npos) name.remove_prefix(slash + 1);
+  std::lock_guard lock(g_song_mutex);
+  g_song_file = name;
 }
 
 }  // namespace rb2
@@ -463,6 +493,13 @@ REX_HOOK_RAW(sub_8267A430) {
   const bool pro = Get().on && rb2::ProDrumsChosen(base);
   if (Get().on) REXLOG_INFO("[pro drums] this song: {}", pro ? "pro drums" : "drums");
   g_pro = pro;
+  std::string name;
+  {
+    std::lock_guard lock(g_song_mutex);
+    name.swap(g_song_file);
+  }
+  g_network_song = name.starts_with("UGC_") || name.starts_with("ugc_");
+  if (pro && !name.empty()) AddTomMarkers(ctx, base, ctx.r3.u32, name);
   t_loading_song = pro ? ctx.r3.u32 : 0;
   __imp__sub_8267A430(ctx, base);
   t_loading_song = 0;

@@ -1,0 +1,111 @@
+// rb2 - pro drums: the tom markers of songs charted without them (docs/pro-drums.md).
+//
+// The Rock Band Network's first songs were charted before Rock Band 3, most without telling cymbals from toms. The
+// community has added the markers since, as song updates of Rock Band 3 Deluxe: <song>_update.mid, whose tracks replace
+// the song's. Of those in the folder pro_drums of the user data only PART DRUMS' notes 110 to 112 are used: the notes,
+// and so the scores, stay the song's own.
+
+#include "pro_drums.h"
+
+#include <rex/logging.h>
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <system_error>
+
+namespace {
+
+constexpr uintmax_t kLargest = 16u << 20;
+constexpr int32_t kEarly = 5;  // ticks of 480: where the update's notes were moved a little, its markers start late
+
+std::filesystem::path g_folder;
+
+}  // namespace
+
+namespace rb2 {
+
+void SetUpProDrumsCharts(const std::filesystem::path& user_data_root) {
+  if (!user_data_root.empty()) g_folder = user_data_root / "pro_drums";
+}
+
+std::vector<TomMarker> TomMarkers(std::span<const uint8_t> mid) {
+  std::vector<TomMarker> markers;
+  auto big = [&](size_t at) {
+    return uint32_t(mid[at]) << 24 | uint32_t(mid[at + 1]) << 16 | uint32_t(mid[at + 2]) << 8 | uint32_t(mid[at + 3]);
+  };
+  if (mid.size() < 14 || std::memcmp(mid.data(), "MThd", 4) != 0) return markers;
+  for (size_t at = 14; at + 8 <= mid.size();) {
+    const size_t begin = at + 8, end = std::min<size_t>(mid.size(), begin + big(at + 4));
+    at = end;
+    size_t p = begin;
+    auto number = [&] {
+      uint32_t value = 0;
+      while (p < end) {
+        const uint8_t byte = mid[p++];
+        value = value << 7 | (byte & 0x7F);
+        if (byte < 0x80) break;
+      }
+      return value;
+    };
+    bool drums = false;
+    uint8_t status = 0;
+    int32_t tick = 0;
+    while (p < end) {
+      tick += int32_t(number());
+      if (p >= end) break;
+      if (mid[p] == 0xFF) {
+        if (p + 1 >= end) break;
+        const uint8_t kind = mid[p + 1];
+        p += 2;
+        const size_t length = std::min<size_t>(number(), end - p);
+        if (kind == 3) {
+          drums = std::string_view(reinterpret_cast<const char*>(mid.data() + p), length) == "PART DRUMS";
+        }
+        p += length;
+      } else if (mid[p] == 0xF0 || mid[p] == 0xF7) {
+        ++p;
+        const size_t length = std::min<size_t>(number(), end - p);
+        p += length;
+      } else {
+        if (mid[p] & 0x80) status = mid[p++];
+        const uint8_t kind = status >> 4;
+        if (kind < 8) break;  // not an event: a damaged track
+        const size_t length = kind == 12 || kind == 13 ? 1 : 2;
+        if (p + length > end) break;
+        if (drums && (kind == 8 || kind == 9) && mid[p] >= 110 && mid[p] <= 112) {
+          markers.push_back({tick, mid[p] - 108, kind == 9 && mid[p + 1] != 0});
+        }
+        p += length;
+      }
+    }
+  }
+  // In order, and at one tick what ends before what starts.
+  std::stable_sort(markers.begin(), markers.end(), [](const TomMarker& a, const TomMarker& b) {
+    return a.tick != b.tick ? a.tick < b.tick : a.on < b.on;
+  });
+  if (std::none_of(markers.begin(), markers.end(), [](const TomMarker& m) { return m.on; })) markers.clear();
+  return markers;
+}
+
+std::vector<TomMarker> AddedTomMarkers(std::string_view song) {
+  // The song's name comes from a package: a plain file name only.
+  if (g_folder.empty() || song.empty() || !std::all_of(song.begin(), song.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+      })) {
+    return {};
+  }
+  const auto path = g_folder / (std::string(song) + "_update.mid");
+  std::error_code error;
+  const uintmax_t size = std::filesystem::file_size(path, error);
+  if (error || size > kLargest) return {};
+  std::ifstream file(path, std::ios::binary);
+  const std::vector<char> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  std::vector<TomMarker> markers = TomMarkers({reinterpret_cast<const uint8_t*>(data.data()), data.size()});
+  for (TomMarker& marker : markers) marker.tick = std::max(0, marker.tick - kEarly);
+  return markers;
+}
+
+}  // namespace rb2

@@ -24,7 +24,12 @@ cymbal" and "Green cymbal" (`rb2_pro_cymbal_yellow`, `_blue`, `_green`, on). Cod
   head to head modes do not ask: the last answer counts.
 - **The mark.** In the song list, the difficulties below the album's cover say "pro drum" for the songs whose charts have
   cymbals: Harmonix's, and those of the Rock Band Network's with tom markers, looked up in the packages.
-
+- **Songs charted without markers.** Most of the Rock Band Network's first songs, and a few of Harmonix's, do not tell
+  cymbals from toms. The community's markers for them are song updates of
+  [Rock Band 3 Deluxe](https://github.com/hmxmilohax/rock-band-3-deluxe) (`_ark/songs/updates/<song>/<song>_update.mid`).
+  Those put into the folder `pro_drums` of the user data are read when such a song loads
+  (`src/pro_drums_charts.cpp`): the tom markers only, so the notes and the scores stay the song's own. A Network song
+  without any keeps pads. None come with the recomp.
 The game's scripts are not replaced: a few commands of `ui/seldiff.dta` and `ui/song_select.dta` are wrapped as the game
 reads them.
 The settings of the launcher are read once: a change applies at the game's next start.
