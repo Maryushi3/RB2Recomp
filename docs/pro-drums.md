@@ -19,6 +19,10 @@ cymbal" and "Green cymbal" (`rb2_pro_cymbal_yellow`, `_blue`, `_green`, on). Cod
   one that is not: a hit without either signal (a kit without cymbals, a controller, the keyboard) is a pad's. Whoever
   has no cymbals turns their switches off, or picks drums (`rb2_pro_drums_strict = false`: both count). The SDK gives the
   Wii's and the PlayStation 3's kits the same signals (`sdl_input_driver.cpp`).
+- **The hit's effect.** A cymbal that is hit rocks and jumps, with the pads' flash and glass but without the gem's caps and
+  debris, as in Rock Band 3. Rock Band 2's own effect for cymbals is nearly the pads', and Deluxe plays the plain one
+  instead. The effect is put together from the smasher's own objects; Deluxe's "no flames" and "flashbang" modifiers keep
+  theirs, and so do regular drums.
 - **The choice.** Before the difficulty a drummer is asked "Drums" or "Pro Drums", as a guitarist is asked guitar or
   bass, and going back asks again (`src/pro_drums_menu.cpp`). The last answer is highlighted, pro drums at first. The
   head to head modes do not ask: the last answer counts.

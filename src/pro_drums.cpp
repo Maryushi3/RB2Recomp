@@ -15,6 +15,8 @@
 //   cymbal (right shoulder; the D-pad's up is yellow's, down blue's). A note hit on the wrong one is a miss, and a
 //   hit without the cymbal's signal is a pad's: a kit without cymbals cannot play their notes, whose switches are
 //   there for that.
+// - the hit's effect: a cymbal rocks and throws no pieces of a gem, as in Rock Band 3 (sub_82A208A8). Rock Band 2 has
+//   an effect for the cymbals, hardly to be told from the pads', and Deluxe plays the plain one instead.
 // Whether a song is played on drums or pro drums is asked in the game's menus (pro_drums_menu.cpp).
 // Songs of the Rock Band Network without a single tom note were charted without them, not with cymbals only: they keep
 // the pads.
@@ -280,6 +282,10 @@ REX_EXTERN(__imp__sub_82A0AF10);
 REX_EXTERN(__imp__sub_82A0D0B8);
 REX_EXTERN(__imp__sub_82684500);
 REX_EXTERN(__imp__sub_8268B110);
+REX_EXTERN(__imp__sub_82A208A8);
+REX_EXTERN(__imp__sub_82A203D8);
+REX_EXTERN(__imp__sub_82A23338);
+REX_EXTERN(sub_825FAF10);  // SongDB: a track's GameGem (r3 the SongDB, r4 the track, r5 which)
 REX_EXTERN(__imp__sub_826971F0);
 REX_EXTERN(__imp__sub_8267A430);
 REX_EXTERN(__imp__sub_82694648);
@@ -535,6 +541,62 @@ Hit KindOf(const Report& report, int lane) {
 
 thread_local bool t_cymbal_look = false;
 
+// --- The hit's effect ---
+
+// The gem whose hit is being shown, on the drums, and the lane whose smasher is told next.
+struct ShownHit {
+  uint32_t track, tick;
+  int lane;
+};
+thread_local ShownHit* t_shown = nullptr;
+
+// The cymbals' effect on a smasher (gem_smasher_drum.milo): the pads' flares and glass, without the gem's caps and
+// debris, and the smasher rocks by 3 degrees and jumps. The game has an animation of that name, a shiver of 1 degree on
+// a part that the hit moves already; it gets Rock Band 3's course, once.
+bool ShowCymbalHit(PPCContext& ctx, uint8_t* base, uint32_t smasher, bool bonus) {
+  static const uint32_t smasher_variable = Parse(ctx, base, "$rb2_smasher");
+  static const uint32_t bonus_variable = Parse(ctx, base, "$rb2_smasher_bonus");
+  static const uint32_t script = Parse(ctx, base,
+      "{do ($react {$rb2_smasher find smasher_cymbals_react.tnm})"
+      " {if {!= {$react num_rot_keys} 6}"
+      "  {$react set_trans {$rb2_smasher find smasher_drum_react.trans}}"
+      "  {$react remove_rot_keys 0 100} {$react remove_trans_keys 0 100}"
+      "  {$react add_rot_key 0 0 0 0} {$react add_rot_key 0 -3 0 1} {$react add_rot_key 0 3 0 2}"
+      "  {$react add_rot_key 0 -2 0 4} {$react add_rot_key 0 2 0 5} {$react add_rot_key 0 0 0 6}"
+      "  {$react add_trans_key 0 0 0.7 0} {$react add_trans_key 0 0 -0.2 2} {$react add_trans_key 0 0 0.3 4}"
+      "  {$react add_trans_key 0 0 -0.1 5} {$react add_trans_key 0 0 0.2 6} {$react add_trans_key 0 0 -0.05 7}"
+      "  {$react add_trans_key 0 0 0 8}}"
+      " {if_else $rb2_smasher_bonus"
+      "  {do {{$rb2_smasher find radial_flare_slow_bonus.ml} launch_particles}"
+      "   {{$rb2_smasher find radial_flare_bonus.ml} launch_particles}"
+      "   {{$rb2_smasher find broken_glass_squares_bonus.ml} launch_particles}}"
+      "  {do {{$rb2_smasher find radial_flare_slow.ml} launch_particles}"
+      "   {{$rb2_smasher find radial_flare.ml} launch_particles}"
+      "   {{$rb2_smasher find broken_glass_squares.ml} launch_particles}}}"
+      " {{$rb2_smasher find radial_shockwave_subtract.ml} launch_particles}"
+      " {{$rb2_smasher find radial_shockwave.ml} launch_particles}"
+      " {{$rb2_smasher find hit_anims.grp} animate (range 0 10)}"
+      " {$react animate (range 0 8)}}");
+  // Deluxe's modifiers have effects of their own.
+  static const uint32_t modified = Parse(ctx, base,
+      "{&& {exists modifier_mgr} {|| {modifier_mgr is_modifier_active mod_noflames}"
+      " {modifier_mgr is_modifier_active mod_flashbang}}}");
+  const uint32_t directory = Load32(base, smasher + 8);
+  if (smasher_variable == 0 || bonus_variable == 0 || script == 0 || modified == 0 || directory == 0) return false;
+  if (Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, "smasher_cymbals_react.tnm")) == 0) return false;
+  const uint32_t result = ctx.r1.u32 - 0x100;
+  Call(ctx, base, sub_8264FFF0, result, Load32(base, Load32(base, modified)));
+  if (Load32(base, result) != 0) return false;
+  uint32_t node = Load32(base, Load32(base, smasher_variable));
+  Store32(base, node, directory + Load32(base, Load32(base, directory + 4) + 4) + 4);  // as sub_82A23338 does
+  Store32(base, node + 4, 4);
+  node = Load32(base, Load32(base, bonus_variable));
+  Store32(base, node, bonus);
+  Store32(base, node + 4, 0);
+  Call(ctx, base, sub_8264FFF0, result, Load32(base, Load32(base, script)));
+  return true;
+}
+
 }  // namespace
 
 namespace rb2 {
@@ -683,4 +745,38 @@ REX_HOOK_RAW(sub_8268B110) {
     }
   }
   __imp__sub_8268B110(ctx, base);
+}
+
+// A hit is shown: r3 the smashers (+20 the track's info), r5 which gem.
+REX_HOOK_RAW(sub_82A208A8) {
+  const uint32_t info = Load32(base, ctx.r3.u32 + 20), db = Load32(base, kSongDb);
+  if (!g_pro || db == 0 || !IsDrums(base, info)) {
+    __imp__sub_82A208A8(ctx, base);
+    return;
+  }
+  ShownHit hit{Load32(base, info + 12), 0, -1};
+  hit.tick = Load32(base, Call(ctx, base, sub_825FAF10, db, hit.track, ctx.r5.u32) + 4);
+  t_shown = &hit;
+  __imp__sub_82A208A8(ctx, base);
+  t_shown = nullptr;
+}
+
+// The smasher of a lane (r4).
+REX_HOOK_RAW(sub_82A203D8) {
+  if (t_shown) t_shown->lane = ctx.r4.s32;
+  __imp__sub_82A203D8(ctx, base);
+}
+
+// A smasher (r3) is told what happened to it (r4, a Symbol).
+REX_HOOK_RAW(sub_82A23338) {
+  if (t_shown && IsCymbal(base, CurrentSong(base), t_shown->track, int32_t(t_shown->tick), t_shown->lane)) {
+    const std::string_view what = Text(base, ctx.r4.u32);
+    const bool bonus = what == "hit_bonus";
+    if ((bonus || what == "hit" || what == "hit_drum" || what == "hit_cymbal") &&
+        ShowCymbalHit(ctx, base, ctx.r3.u32, bonus)) {
+      REXLOG_DEBUG("[pro drums] lane {}: {} shown as a cymbal's", t_shown->lane, what);
+      return;
+    }
+  }
+  __imp__sub_82A23338(ctx, base);
 }
