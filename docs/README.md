@@ -7,6 +7,7 @@ Building the game, its configuration and how the SDK is modified: [development.m
 | Note | Status |
 |---|---|
 | [boot-exception-filter.md](boot-exception-filter.md): the game closed at its start (a deliberate write to address 0 that the console turns into the start of the main loop) | Fixed (`src/boot.cpp`) |
+| [song-streaming.md](song-streaming.md): a frame dropped now and then in songs on a slow or external drive | Fixed (SDK `read_ahead_mb`) |
 | [song-audio-key.md](song-audio-key.md): some songs never finished loading, their previews silent (the encrypted audio's key) | Fixed (`src/song_key.cpp`, SDK `XeKeysSetKey` / `XeKeysAesCbc`) |
 | [cpu-gpu-waits.md](cpu-gpu-waits.md): a core at 99 % at all times (the graphics library's waits for the GPU) | Fixed (`src/gpu_wait.cpp`) |
 | [character-faces.md](character-faces.md): the band's faces as a mosaic of colored noise (textures the game builds on the GPU and reads back) | Fixed (`readback_resolve = "full"` in `src/startup.cpp`) |
