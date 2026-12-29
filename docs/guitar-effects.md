@@ -1,6 +1,7 @@
-# The guitar's sound effects without a Rock Band guitar
+# The guitar's sound effects
 
-**Status: built (2026-11-27), not yet checked in the game.**
+**Status: built (2026-11-27); the switches of Rock Band guitars for other consoles (2026-12-29), checked in a song with a
+simulated Wii guitar.**
 
 ## Symptom
 
@@ -31,6 +32,21 @@ which sets the effect and its icon.
 The choice is kept per pad from song to song; a Rock Band guitar's switch, moved to another notch, takes over again.
 The log says once per pad whether the game reads a switch on it (`[guitar_fx] pad N: ...`) and each change made with
 the D-pad.
+
+## The switch of a Rock Band guitar for the PlayStation 3, the Wii or the Xbox One
+
+The game knows an Xbox 360 guitar's switch only, on the left trigger (0x17, 0x4B, 0x79, 0xAB, 0xE0 at the five notches).
+A PlayStation 3 or Wii guitar (USB 12BA:0200, 1BAD:0004, 1BAD:3010) has it where SDL gives the right stick's Y: 0x19, 0x4C,
+0x96, 0xB2, 0xE5, and 0x7F again a second or two after it was moved (PlasticBand's documentation). That reached the game as
+the guitar's tilt, and its lower frets' flag as the left trigger. The SDK's SDL driver now gives the switch as the left
+trigger, keeping the last notch, R1 as the tilt and the lower frets' flag as the left stick's click. An Xbox One guitar's
+switch, left out before, goes the same way.
+
+`gamepad_effects_switch` (the launcher's Controls page, "Effects switch") says where it is on a guitar not known here:
+`controller=ry` (or another axis), `controller=rb` (a button: each press goes on to the next effect) or `controller=none`.
+
+A left trigger at 0 is no switch: every guitar comes to the game as Harmonix's own type, so a Guitar Hero guitar read as
+the first notch, wah, for the whole song.
 
 ## Turning it off
 

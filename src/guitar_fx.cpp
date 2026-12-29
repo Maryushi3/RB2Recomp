@@ -10,6 +10,11 @@
 // (player+444, 4 at a song's start) goes to sub_8260D720, which sets the effect and its icon on the track. So with any
 // other guitar, or a gamepad, the effect stays "none" for good.
 //
+// Every guitar here comes to the game as Harmonix's own type, so a Guitar Hero guitar's left trigger, always 0, was read
+// as the first notch: wah for the whole song. A Rock Band guitar's switch never reads 0 (0x17 at its first notch), so 0
+// means no switch, or one that has not been moved yet, and nothing changes. The switch itself comes to the left trigger
+// in the SDK's SDL driver, from whichever guitar has it (gamepad_effects_switch).
+//
 // The hook keeps the game's answer for a Rock Band guitar and adds:
 //   - rb2_guitar_fx: the effect for every guitar, instead of the guitar's switch ("switch" keeps it);
 //   - rb2_guitar_fx_dpad: the D-pad's left and right step through the five effects during a song, from the one in use.
@@ -44,6 +49,7 @@ constexpr const char* kEffectNames[kEffects] = {"wah", "flanger", "echo", "choru
 
 constexpr uint32_t kJoypadData = 0x82AD3D20;
 constexpr uint32_t kJoypadDataSize = 104;
+constexpr uint32_t kJoypadLeftTrigger = 28;  // a float, 0 to 1
 constexpr uint32_t kJoypadUser = 80;
 constexpr uint32_t kJoypadSkipped = 0x82AD3CC4;  // A byte per pad, 0 for the pads sub_8248F858 looks at.
 constexpr uint32_t kPads = 8;
@@ -94,10 +100,15 @@ REX_EXTERN(__imp__sub_825F0C50);
 REX_HOOK_RAW(sub_825F0C50) {
   const uint32_t user = ctx.r4.u32;
   __imp__sub_825F0C50(ctx, base);
-  const int switch_effect = int32_t(ctx.r3.u32);
+  int switch_effect = int32_t(ctx.r3.u32);
 
   const int pad = PadOf(base, user);
   if (pad < 0) return;
+  if (switch_effect >= 0 &&
+      LoadWord(base, kJoypadData + kJoypadDataSize * uint32_t(pad) + kJoypadLeftTrigger) == 0) {
+    switch_effect = -1;
+    ctx.r3.s64 = -1;
+  }
   const int fixed = ChosenEffect();
   const bool dpad = REXCVAR_GET(rb2_guitar_fx_dpad);
   if (fixed < 0 && !dpad) return;  // The console's behavior.
