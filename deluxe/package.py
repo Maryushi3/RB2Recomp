@@ -12,7 +12,7 @@ import zipfile
 repo = pathlib.Path(__file__).resolve().parent.parent
 build, extras, out = (pathlib.Path(p) for p in sys.argv[1:4])
 version = re.search(r'RECOMP_VERSION_STR "(.+)"', (repo / 'res/version.h').read_text(encoding='utf8'))[1]
-name = f'RB2Recomp-Deluxe-v{version}-win64'
+name = f'RB2Recomp-v{version}-win64'
 
 files = {f: build / f for f in ('RB2Recomp.exe', 'Rock Band 2 Launcher.exe', 'rexruntime.dll', 'rexgpu-xenos.dll')}
 files |= {f: extras / f for f in ('GameInputRedist.msi', '45410869.pipelines.list')}
