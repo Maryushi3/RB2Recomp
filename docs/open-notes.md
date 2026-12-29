@@ -5,9 +5,9 @@ have them; the game ignored those notes.
 
 **Now**, with `rb2_open_notes` (on):
 
-- **The look:** the drums' orange kick bar across the highway. One that need not be strummed (a hammer-on or pull-off) is a
-  slightly shorter bar with wide silver ends. A sustain is two tails along the highway's edges, where they are in no lane's way. Overdrive and missed
-  notes look as they do for the kick.
+- **The look:** the drums' orange kick bar across the highway. One that need not be strummed (a hammer-on or pull-off) is the
+  same bar, translucent. A sustain is two tails along the highway's edges, where they are in no lane's way. Overdrive and
+  missed notes look as they do for the kick.
 - **The playing:** strum with no fret held; a fret held is a miss. A strum just before the last fret is let go counts,
   within Mods > Gameplay's strum leniency. Letting go of the last fret plays an open pull-off, and pressing a fret plays a
   hammer-on after an open note. Frets pressed during an open sustain do not end it.
@@ -23,7 +23,8 @@ position of the animated hand), so official songs are unaffected.
 
 `src/open_notes.cpp`, whose first lines list the game's functions it changes. An open note is a green one with a mark in a
 byte that the game's note leaves unused; only what must know the difference looks at the mark. The judging hooks are the
-`RB2Open...` entries of `rb2_functions.toml`. The short bar's shape is made in the code, on the game's own texture.
+`RB2Open...` entries of `rb2_functions.toml`. The translucent bar draws the
+kick bar's shape with a copy of its material, made by a script when a guitar's highway is set up.
 
 ## Limits
 

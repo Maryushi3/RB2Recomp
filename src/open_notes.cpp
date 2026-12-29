@@ -11,8 +11,8 @@
 // - the guitar's watcher (GuitarTrackWatcherImpl): a strum, a strum waiting for the right frets and a hammer-on ask for no
 //   fret held; letting the last fret go is a pull-off to an open HOPO. A held open note does not end when a fret is pressed;
 // - the look (GemRep): the drums' kick bar (gem_kick.wid, star_kick.wid, kick_miss.wid), which the guitar's highway has too
-//   but in the drums' group, in the middle lane; a HOPO is a shorter bar, made of the drums' yellow, star and missed gems,
-//   which a guitar's highway never shows; a sustain is two tails in the bar's orange, along the highway's edges, where no
+//   but in the drums' group, in the middle lane; a HOPO is the same bar, translucent: the drums' yellow, star and missed
+//   gems, which a guitar's highway never shows, get the bar's shape and a copy of its material; a sustain is two tails in the bar's orange, along the highway's edges, where no
 //   lane's tail goes;
 // - the hit: all five smashers.
 
@@ -27,7 +27,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <map>
 #include <set>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -175,12 +177,12 @@ REX_EXTERN(sub_825FAF10);  // SongDB: a track's GameGem (r3 the SongDB, r4 the t
 REX_EXTERN(sub_822F2930);  // Symbol::Symbol(const char*)
 REX_EXTERN(sub_82384768);  // the track directory's widget by its name (r3 the directory, r4 the name, r5 fail loudly)
 REX_EXTERN(sub_82659340);  // ObjectDir::FindObject
-REX_EXTERN(sub_82254930);  // RndGroup::AddObject (r3 the group, r4 the object, r5 before which one)
-REX_EXTERN(sub_821FEA58);  // the vertices' resize (r3 their array, r4 the count)
-REX_EXTERN(sub_822F1B88);  // the vectors' allocator (r3 the size, r4 a name)
-REX_EXTERN(sub_82647300);  // DxMesh::Sync (r3 the mesh, r4 what changed)
-REX_EXTERN(sub_8263EE30);  // vector<D3DResource*>::push_back (r3 the vector, r4 the value's address)
 REX_EXTERN(sub_821FD920);  // a reference (r3) is set to an object (r4)
+REX_EXTERN(sub_821FE988);  // RndMesh::SetGeomOwner (r3 the mesh, r4 the one whose shape it is to draw)
+REX_EXTERN(sub_822F1B68);  // operator new
+REX_EXTERN(sub_8264FFF0);  // DataArray::Execute (r3 the result's node, r4 the command)
+REX_EXTERN(sub_8266D420);  // DataReadString: r3 a script's text -> its DataArray
+REX_EXTERN(sub_82254930);  // RndGroup::AddObject (r3 the group, r4 the object, r5 before which one)
 
 namespace {
 
@@ -209,17 +211,10 @@ uint32_t MakeSymbol(PPCContext& ctx, uint8_t* base, std::string_view name) {
 }
 
 constexpr uint32_t kWidgetMeshes = 52;       // as in pro_drums.cpp
-constexpr uint32_t kMeshVerts = 216;
-constexpr uint32_t kMeshFaces = 224;
 constexpr uint32_t kMeshMaterial = 236;      // a reference: +8 the object
-constexpr uint32_t kMeshOwner = 268;
+constexpr uint32_t kMeshOwner = 268;        // the mesh whose shape it draws
 constexpr uint32_t kObjectName = 24;
-constexpr uint32_t kMeshRepeatIndices = 332;
-constexpr uint32_t kRenderer = 0x82B5BF58;
-constexpr uint32_t kVertexSize = 80;
-constexpr uint32_t kVectorName = 0x82036A98;
 constexpr uint32_t kGroupObject = 320;
-constexpr float kHopoWidth = 0.80f;          // of the bar, without its ends
 
 std::vector<uint32_t> Meshes(const uint8_t* base, uint32_t widget) {
   std::vector<uint32_t> meshes;
@@ -229,136 +224,36 @@ std::vector<uint32_t> Meshes(const uint8_t* base, uint32_t widget) {
   return meshes;
 }
 
-uint32_t Geometry(const uint8_t* base, uint32_t mesh) {
-  const uint32_t owner = Load32(base, mesh + kMeshOwner);
-  return owner ? owner : mesh;
-}
-
-// An Object's name, by way of its class's virtual base.
-std::string_view NameOf(const uint8_t* base, uint32_t mesh) {
-  const uint32_t object = mesh + 4 + Load32(base, Load32(base, mesh + 4) + 4);
-  return Text(base, Load32(base, object + kObjectName));
-}
-
-struct Vertex {
-  float x, y, z, nx, ny, nz, u, v;
-};
-struct Shape {
-  std::vector<Vertex> vertices;
-  std::vector<uint16_t> indices;
-
-  // A strip across the highway: at each x a front and a back vertex, which look up and towards the back.
-  void Strip(const std::vector<std::pair<Vertex, Vertex>>& pairs) {
-    const auto first = uint16_t(vertices.size());
-    for (const auto& [front, back] : pairs) {
-      vertices.push_back(front);
-      vertices.push_back(back);
+// Runs a script on the highway's objects, which it names as they are. The scripts are few and kept for good.
+void Run(PPCContext& ctx, uint8_t* base, uint32_t directory, const std::string& text) {
+  static std::map<std::string, uint32_t> scripts;
+  const auto parse = [&](const std::string& source) {
+    uint32_t& script = scripts[source];
+    if (script == 0) {
+      const uint32_t at = Call(ctx, base, sub_822F1B68, uint32_t(source.size() + 1));
+      if (at == 0) return 0u;
+      std::memcpy(base + at, source.c_str(), source.size() + 1);
+      script = Call(ctx, base, sub_8266D420, at);
     }
-    for (uint16_t i = 0; i + 1 < pairs.size(); ++i) {
-      const auto a = uint16_t(first + 2 * i), b = uint16_t(a + 1), c = uint16_t(a + 2), d = uint16_t(a + 3);
-      for (const uint16_t index : {a, c, d, a, d, b}) indices.push_back(index);
-    }
-  }
-};
-
-// Where the kick bar's meshes have their picture in the notes' texture: the bar from its left end to its right one and from
-// front to back, and the metal of its ends (inner to outer edge, front to back; 0: none).
-struct Picture {
-  std::string_view mesh;
-  float front, back, lift;  // the bar's reach along the highway, and its height
-  float u0, u1, v0, v1;
-  float metal_u0, metal_u1, metal_v0, metal_v1;
-};
-constexpr Picture kPictures[] = {
-    {"prism_gem_kick.mesh", -1.0f, 2.83f, 0.0f, 0.706f, 0.545f, 0.192f, 0.156f, 0.712f, 0.749f, 0.046f, 0.193f},
-    {"prism_gem_kick_glow.mesh", -0.85f, 2.79f, 0.01f, 0.962f, 0.780f, 0.144f, 0.107f, 0, 0, 0, 0},
-    {"prism_gem_kick_style.mesh", -0.9f, 2.93f, 0.0f, 0.689f, 0.563f, 0.552f, 0.516f, 0.712f, 0.749f, 0.541f, 0.688f},
-    {"prism_gem_kick_glow_style.mesh", -0.9f, 2.74f, 0.11f, 0.962f, 0.780f, 0.651f, 0.615f, 0, 0, 0, 0},
-    {"prism_gem_kick_miss.mesh", -1.8f, 1.84f, 0.23f, 0.412f, 0.092f, 0.941f, 0.004f, 0.423f, 0.460f, 0.162f, 0.774f},
-    {"prism_gem_kick_miss_glow.mesh", -0.94f, 2.57f, 0.10f, 0.461f, 0.300f, 0.157f, 0.092f, 0, 0, 0, 0},
-};
-
-// The kick bar, shorter: its top follows the highway's curve, a metal piece at each end, a metal edge in front.
-Shape ShortBar(const Picture& p) {
-  constexpr float kHalf = 9.8f * kHopoWidth, kEnd = 1.45f, kEdge = 0.11f, kDepth = 0.35f;
-  constexpr int kPieces = 6;
-  const auto height = [&](float x) { return p.lift - 0.05f - 0.0049f * x * x; };
-  Shape shape;
-  std::vector<std::pair<Vertex, Vertex>> top, edge;
-  for (int i = 0; i <= kPieces; ++i) {
-    const float t = float(i) / kPieces, x = kHalf * (2.0f * t - 1.0f), z = height(x), u = p.u0 + (p.u1 - p.u0) * t;
-    top.push_back({{x, p.front, z, 0.01f * x, 0, 1, u, p.v0}, {x, p.back, z, 0.01f * x, 0, 1, u, p.v1}});
-    edge.push_back({{x, p.front - kEdge, z - kDepth, 0, -0.9f, 0.4f, p.metal_u0, p.metal_v0 - 0.028f},
-                    {x, p.front, z, 0, -0.6f, 0.8f, p.metal_u0, p.metal_v0 - 0.025f}});
-  }
-  shape.Strip(top);
-  if (p.metal_u0 == 0.0f) return shape;
-  shape.Strip(edge);
-  for (const float side : {-1.0f, 1.0f}) {
-    const float inner = side * kHalf, outer = side * (kHalf + kEnd), z = height(kHalf) + 0.35f;
-    std::vector<std::pair<Vertex, Vertex>> cap = {
-        {{inner, p.front - kEdge, z, 0, -0.1f, 1, p.metal_u0, p.metal_v0}, {inner, p.back + kEdge, z, 0, 0.1f, 1, p.metal_u0, p.metal_v1}},
-        {{outer, p.front, z - kDepth, side * 0.9f, -0.1f, 0.5f, p.metal_u1, p.metal_v0},
-         {outer, p.back, z - kDepth, side * 0.9f, 0.1f, 0.5f, p.metal_u1, p.metal_v1}}};
-    std::vector<std::pair<Vertex, Vertex>> front = {
-        {{inner, p.front - 2 * kEdge, z - kDepth, 0, -0.9f, 0.4f, p.metal_u0, p.metal_v0 - 0.028f}, cap[0].first},
-        {{outer, p.front - kEdge, z - 2 * kDepth, side * 0.5f, -0.8f, 0.3f, p.metal_u1, p.metal_v0 - 0.028f}, cap[1].first}};
-    if (side < 0) {
-      std::swap(cap[0], cap[1]);
-      std::swap(front[0], front[1]);
-    }
-    shape.Strip(cap);
-    shape.Strip(front);
-  }
-  return shape;
-}
-
-void WriteVertex(uint8_t* base, uint32_t at, const Vertex& v) {
-  std::memset(base + at, 0, kVertexSize);
-  const std::pair<uint32_t, float> values[] = {{0, v.x},   {4, v.y},   {8, v.z},   {16, v.nx}, {20, v.ny}, {24, v.nz},
-                                               {32, 1.0f}, {36, 1.0f}, {40, 1.0f}, {44, 1.0f}, {48, v.u},  {52, v.v},
-                                               {64, 1.0f}, {76, -1.0f}};
-  for (const auto& [offset, value] : values) StoreFloat(base, at + offset, value);
-  base[at + 59] = 1;  // the bones' indices, 0 to 3, as the vertices' constructor sets them
-  base[at + 61] = 2;
-  base[at + 63] = 3;
-}
-
-// As src/pro_drums.cpp shapes its cymbals.
-void SetShape(PPCContext& ctx, uint8_t* base, uint32_t mesh, const Shape& shape) {
-  const uint32_t count = uint32_t(shape.vertices.size()), size = uint32_t(shape.indices.size() * 2);
-  Call(ctx, base, sub_821FEA58, mesh + kMeshVerts, count);
-  const uint32_t verts = Load32(base, mesh + kMeshVerts);
-  const uint32_t faces = Call(ctx, base, sub_822F1B88, size, kVectorName);
-  if (verts == 0 || faces == 0 || Load32(base, mesh + kMeshVerts + 4) != count) {
-    REXLOG_WARN("[open notes] no memory for a bar's shape");
-    return;
-  }
-  for (uint32_t i = 0; i < count; ++i) WriteVertex(base, verts + kVertexSize * i, shape.vertices[i]);
-  uint32_t at = faces;
-  for (const uint16_t index : shape.indices) {
-    base[at++] = uint8_t(index >> 8);
-    base[at++] = uint8_t(index);
-  }
-  Store32(base, mesh + kMeshFaces, faces);
-  Store32(base, mesh + kMeshFaces + 4, faces + size);
-  Store32(base, mesh + kMeshFaces + 8, faces + size);
-  if (const uint32_t indices = Load32(base, mesh + kMeshRepeatIndices)) {
-    const uint32_t value = ctx.r1.u32 - 0x100;
-    Store32(base, value, indices);
-    Call(ctx, base, sub_8263EE30, kRenderer + 576, value);
-    Store32(base, mesh + kMeshRepeatIndices, 0);
-  }
-  Call(ctx, base, sub_82647300, mesh, 0xBF);
+    return script;
+  };
+  const uint32_t variable = parse("$rb2_open_dir"), script = parse("{with $rb2_open_dir " + text + "}");
+  if (variable == 0 || script == 0) return;
+  // The variable: the highway as an object, its virtual base (as src/pro_drums.cpp).
+  const uint32_t node = Load32(base, Load32(base, variable));
+  Store32(base, node, directory + Load32(base, Load32(base, directory + 4) + 4) + 4);
+  Store32(base, node + 4, 4);
+  Call(ctx, base, sub_8264FFF0, ctx.r1.u32 - 0x100, Load32(base, Load32(base, script)));
 }
 
 struct Bar {
   const char* bar;
   const char* hopo;
+  const char* alpha;  // the HOPO's; with Overdrive a white bar at 0.5 looks like a beat's line
 };
-constexpr Bar kBars[] = {{"gem_kick.wid", "drum_yellow.wid"},
-                         {"star_kick.wid", "drum_star.wid"},
-                         {"kick_miss.wid", "drum_miss.wid"}};
+constexpr Bar kBars[] = {{"gem_kick.wid", "drum_yellow.wid", "0.5"},
+                         {"star_kick.wid", "drum_star.wid", "0.7"},
+                         {"kick_miss.wid", "drum_miss.wid", "0.5"}};
 
 std::string_view BarFor(std::string_view look) {
   const bool hopo = look.ends_with("_hopo");
@@ -398,19 +293,21 @@ void PrepareOpenNotes(PPCContext& ctx, uint8_t* base, uint32_t templates) {
     const uint32_t to = Call(ctx, base, sub_82384768, directory, MakeSymbol(ctx, base, bar.hopo), 1);
     if (from == 0 || to == 0) continue;
     const std::vector<uint32_t> source = Meshes(base, from), target = Meshes(base, to);
-    for (size_t i = 0; i < target.size(); ++i) {
-      Shape shape{{{0, 0, 0, 0, 0, 1, 0, 0}}, {0, 0, 0}};  // a mesh too many: a single point
-      if (i < source.size()) {
-        const std::string_view name = NameOf(base, source[i]);
-        const auto picture = std::find_if(std::begin(kPictures), std::end(kPictures), [&](auto& p) { return p.mesh == name; });
-        if (picture == std::end(kPictures)) {
-          REXLOG_WARN("[open notes] {} has an unknown mesh, {}", bar.bar, name);
-        } else {
-          shape = ShortBar(*picture);
-          Call(ctx, base, sub_821FD920, target[i] + kMeshMaterial, Load32(base, source[i] + kMeshMaterial + 8));
-        }
+    if (source.size() != target.size()) {
+      REXLOG_WARN("[open notes] {} has {} meshes, {} has {}", bar.bar, source.size(), bar.hopo, target.size());
+    }
+    for (size_t i = 0; i < std::min(source.size(), target.size()); ++i) {
+      const uint32_t material = Load32(base, source[i] + kMeshMaterial + 8);
+      if (material == 0) continue;
+      const std::string look(Text(base, Load32(base, material + kObjectName))), clear = std::string("rb2_open_") + bar.alpha + "_" + look;
+      if (object(clear) == 0) {
+        Run(ctx, base, directory, "{set $rb2_open_mat {new Mat " + clear + "}} {$rb2_open_mat copy " + look +
+                                      " 0} {$rb2_open_mat set blend 3} {$rb2_open_mat set alpha " + bar.alpha + "}");
       }
-      SetShape(ctx, base, Geometry(base, target[i]), shape);
+      const uint32_t own = object(clear), shape = Load32(base, source[i] + kMeshOwner);
+      if (own == 0) REXLOG_WARN("[open notes] no translucent {}", look);
+      Call(ctx, base, sub_821FD920, target[i] + kMeshMaterial, own ? own : material);
+      Call(ctx, base, sub_821FE988, target[i], shape ? shape : source[i]);
     }
   }
 }
