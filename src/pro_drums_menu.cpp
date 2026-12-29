@@ -39,6 +39,9 @@
 #include <vector>
 
 REXCVAR_DECLARE(bool, rb2_pro_drums);
+REXCVAR_DEFINE_BOOL(rb2_finish_menu_sounds, true, "RB2",
+                    "The sound of the last menu choice before a song is not cut short: the menus' sounds stop when the "
+                    "song's venue is loaded (false: when the loading screen starts, as the game's script does)");
 
 REX_EXTERN(__imp__sub_8266D4C8);
 REX_EXTERN(sub_8266D420);  // DataReadString: r3 a script's text -> its DataArray
@@ -250,6 +253,58 @@ int PatchDetails(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32
   return done;
 }
 
+// --- The loading screen ---
+
+// Its first screen stops every sound effect (ui/loading.dta, `(enter {synth stop_all_sfx} ...)`), and that cuts the
+// sound of the choice that led there, which lasts up to 2.2 s. For the modes with a venue the stop waits until the
+// venue is loaded (world_panel's finish_load, ui/game.dta): the song's screen opens after that, and its own sounds
+// start then. $rb2_late_stop says that game.dta has it.
+
+int WrapStops(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32_t>& seen) {
+  if (array == 0 || !seen.insert(array).second) return 0;
+  int done = 0;
+  for (uint32_t i = 0; i < Count(base, array); ++i) {
+    const uint32_t node = NodeAt(base, array, i), type = Load32(base, node + 4), value = Load32(base, node);
+    if (!HoldsArray(type)) continue;
+    if (type == kTypeCommand && Name(base, value) == "synth" && FindNode(base, value, "stop_all_sfx") != 0) {
+      done += Wrap(ctx, base, array, i,
+                   "{unless {&& $rb2_late_stop {|| {== {gamemode get game_screen} game_screen}"
+                   " {== {gamemode get game_screen} h2h_game_screen}}} RB2_ORIGINAL}");
+    } else {
+      done += WrapStops(ctx, base, value, seen);
+    }
+  }
+  return done;
+}
+
+// The array {new UIPanel world_panel ...}; 0 = none.
+uint32_t FindWorldPanel(const uint8_t* base, uint32_t script) {
+  for (uint32_t i = 0; i < Count(base, script); ++i) {
+    const uint32_t node = NodeAt(base, script, i);
+    if (Load32(base, node + 4) != kTypeCommand) continue;
+    const uint32_t panel = Load32(base, node);
+    if (Name(base, panel) != "new" || Count(base, panel) < 3) continue;
+    const uint32_t name = NodeAt(base, panel, 2);
+    if (Load32(base, name + 4) == kTypeSymbol && Text(base, Load32(base, name)) == "world_panel") return panel;
+  }
+  return 0;
+}
+
+void PatchGame(PPCContext& ctx, uint8_t* base, uint32_t script) {
+  const uint32_t panel = FindWorldPanel(base, script);
+  if (panel == 0) return;  // config/ may have a script of this name too
+  const uint32_t variable = Parse(ctx, base, "$rb2_late_stop");
+  if (variable == 0 || Count(base, variable) != 1 || Load32(base, NodeAt(base, variable, 0) + 4) != kTypeVariable ||
+      !Wrap(ctx, base, Child(base, panel, "finish_load"), 1, "{do {synth stop_all_sfx} RB2_ORIGINAL}")) {
+    REXLOG_WARN("[menus] the game screen's script is not the known one: the menus' sounds stop early");
+    return;
+  }
+  const uint32_t late = Load32(base, NodeAt(base, variable, 0));
+  Store32(base, late, 1);
+  Store32(base, late + 4, 0);  // an integer
+  REXLOG_INFO("[menus] the menus' sounds stop when the venue is loaded");
+}
+
 std::mutex g_mutex;
 std::set<std::string, std::less<>> g_network_pro;  // the Rock Band Network's songs with tom markers, their own or added
 
@@ -330,6 +385,14 @@ REX_HOOK_RAW(sub_8266D4C8) {
     return;
   }
   __imp__sub_8266D4C8(ctx, base);
+  if (ctx.r3.u32 != 0 && REXCVAR_GET(rb2_finish_menu_sounds)) {
+    if (name == "loading.dta" || name.ends_with("/loading.dta")) {
+      std::set<uint32_t> seen;
+      REXLOG_INFO("[menus] the loading screen's stops can wait ({} of 2)", WrapStops(ctx, base, ctx.r3.u32, seen));
+    } else if (name == "game.dta" || name.ends_with("/game.dta")) {
+      PatchGame(ctx, base, ctx.r3.u32);
+    }
+  }
   if (!Offered() || ctx.r3.u32 == 0) return;
   if (name == "seldiff.dta" || name.ends_with("/seldiff.dta")) {
     AddChoice(ctx, base, ctx.r3.u32);
