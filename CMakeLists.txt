@@ -90,6 +90,7 @@ set(RB2_SOURCES
     src/screen_fx.cpp
     src/scripts.cpp
     src/song_levels.cpp
+    src/mixed_songs.cpp
     src/open_notes.cpp
     src/song_search.cpp
     src/startup.cpp
