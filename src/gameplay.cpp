@@ -39,6 +39,7 @@
 //   whose frets differ from the previous one's).
 
 #include "controller_layout.h"
+#include "open_notes.h"
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -274,6 +275,8 @@ void RB2ChordHoposHook(PPCRegister& r3) {
 
 // 0x8269C22C (FretButtonUp, a fret of the sustained gem let go): true skips the drop, which waits for the leniency.
 bool RB2SustainReleaseHook(PPCRegister& r31, PPCRegister& r11) {
+  // An open note is held without a fret.
+  if (const uint8_t* base = GuestBase(); base && rb2::OpenGem(base, GemAddress(base, r31.u32, r11.s32))) return true;
   if (Get().sustain_leniency <= 0) return false;
   LenientSustain* entry = FindLenient(r31.u32);
   if (entry && entry->gem == r11.s32) return true;  // already waiting
@@ -291,6 +294,7 @@ bool RB2SustainPressHook(PPCRegister& r31, PPCRegister& r30, PPCRegister& r4);
 REX_HOOK_RAW(sub_8269BCB0) {
   const uint32_t watcher = ctx.r3.u32;
   const double now = ctx.f1.f64;
+  rb2::NoteOpenNotesPoll(now);
   rb2::NoteGuitarPoll(now);  // a song runs (src/controller_layout.cpp)
   __imp__sub_8269BCB0(ctx, base);
   const Options& options = Get();
@@ -315,7 +319,7 @@ REX_HOOK_RAW(sub_8269BCB0) {
 
   if (options.infinite_front_end) {
     const uint32_t held = Load32(base, watcher + kWatcherFretsHeld);
-    if (held == 0 || held > 0xFF || !base[watcher + kWatcherEnabled] || !base[watcher + kWatcherActive] ||
+    if (held > 0xFF || !base[watcher + kWatcherEnabled] || !base[watcher + kWatcherActive] ||
         base[watcher + kWatcherCheating]) {
       return;
     }
@@ -327,8 +331,10 @@ REX_HOOK_RAW(sub_8269BCB0) {
     const uint32_t address = GemAddress(base, watcher, gem);
     if (!(base[address + kGemFlags] & kGemHopo)) return;
     const uint32_t mask = base[address + kGemMask];
-    const int32_t highest = 31 - std::countl_zero(held);
-    const bool matches = std::popcount(mask) == 1 ? mask == (1u << highest) : held == mask;
+    const bool open = rb2::OpenGem(base, address);
+    if ((held == 0) != open) return;
+    const int32_t highest = open ? 0 : 31 - std::countl_zero(held);
+    const bool matches = open || (std::popcount(mask) == 1 ? mask == (1u << highest) : held == mask);
     if (!matches) return;
     ctx.r3.u64 = watcher;
     ctx.f1.f64 = now;

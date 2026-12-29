@@ -23,6 +23,8 @@
 
 #include "pro_drums.h"
 
+#include "open_notes.h"
+
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -642,11 +644,13 @@ REX_HOOK_RAW(sub_82694648) {
 // The gems' templates for a track: r3 (+0 the track's directory, +4 its info).
 REX_HOOK_RAW(sub_82A0D0B8) {
   if (Get().on && IsDrums(base, Load32(base, ctx.r3.u32 + 4))) ShapeCymbals(ctx, base, Load32(base, ctx.r3.u32));
+  rb2::PrepareOpenNotes(ctx, base, ctx.r3.u32);
   __imp__sub_82A0D0B8(ctx, base);
 }
 
 // GemRep: a gem's widget placed: r3 the gem (+0 its templates, +4 the GameGem, +47 a HOPO), r4 the look, r5 the lane.
 REX_HOOK_RAW(sub_82A21318) {
+  if (rb2::PlaceOpenGem(ctx, base)) return;
   const uint32_t rep = ctx.r3.u32, templates = Load32(base, rep), gem = Load32(base, rep + 4);
   bool cymbal = false;
   if (g_pro && templates != 0 && gem != 0) {
@@ -670,6 +674,7 @@ REX_HOOK_RAW(sub_82A21318) {
 
 // A look's widget: r3 the templates, r4 out, r5 the lane, r6 the look ("normal", ...); returns whether there is one.
 REX_HOOK_RAW(sub_82A0AF10) {
+  if (rb2::OpenGemWidget(ctx, base)) return;
   if (!t_cymbal_look) {
     __imp__sub_82A0AF10(ctx, base);
     return;
@@ -749,6 +754,7 @@ REX_HOOK_RAW(sub_8268B110) {
 
 // A hit is shown: r3 the smashers (+20 the track's info), r5 which gem.
 REX_HOOK_RAW(sub_82A208A8) {
+  if (rb2::ShowOpenHit(ctx, base)) return;
   const uint32_t info = Load32(base, ctx.r3.u32 + 20), db = Load32(base, kSongDb);
   if (!g_pro || db == 0 || !IsDrums(base, info)) {
     __imp__sub_82A208A8(ctx, base);

@@ -122,6 +122,29 @@ name = "RB2SustainPressHook"
 registers = ["r31", "r30", "r4"]
 jump_address_on_true = 0x8269C19C
 
+# Open notes (src/open_notes.cpp, docs/open-notes.md): what the guitar's judging takes for the right frets.
+[[midasm_hook]]
+address = 0x8269BF40   # cmpw cr6,r11,r25 (sub_8269BCF8, a strum: r11 = the note's lane, r25 = the highest fret held)
+name = "RB2OpenStrumHook"
+registers = ["r11", "r25", "r26", "r28", "r31"]
+[[midasm_hook]]
+address = 0x8269BAC0   # cntlzw r11,r11 (sub_8269BA18, a strum that waits: r11 = 0 when the frets are right)
+name = "RB2OpenWaitingHook"
+registers = ["r11", "r28", "r30", "r31"]
+[[midasm_hook]]
+address = 0x8269BB24   # cmpw cr6,r10,r11 (sub_8269BA18: a fret held that is not the note's ends the wait)
+name = "RB2OpenStillWaitingHook"
+registers = ["r10", "r11", "r28", "r30"]
+[[midasm_hook]]
+address = 0x8269C3EC   # clrlwi. r11,r11,24 (sub_8269C2B0, a hammer-on: r11 = whether the frets are right)
+name = "RB2OpenHammerHook"
+registers = ["r11", "r27", "r31"]
+[[midasm_hook]]
+address = 0x8269C498   # addi r11,r26,1 (sub_8269C2B0: a wrong fret locks the note's hammer-on)
+name = "RB2OpenLockHook"
+registers = ["r27"]
+jump_address_on_true = 0x8269C4C0
+
 # A controller (or the keyboard) on Guitar Hero III's layout (src/controller_layout.cpp, docs/controller-gh3-layout.md):
 # the player's controller type (sub_825EFB28, REX_HOOK_RAW there) answers joypad_guitar for its pad, so the game plays
 # it with its own JoypadGuitarController (a fret pressed strums); its whammy bar from either stick.
