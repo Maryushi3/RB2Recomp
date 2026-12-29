@@ -44,10 +44,10 @@ launcher took only those of `45410829` and passed the others by.
 
 **Fix:** `kDlcSavedGames` takes the saved games of both title IDs that hold a `songs` folder (`launcher/game.h`); the SDK
 lists them as downloadable content (change 129), and the game reads them as it reads the exported songs. Packages made
-for Rock Band 3 (`45410914`) are still not taken: the game cannot play them; convert them to Rock Band 2 with Onyx.
+for Rock Band 3 (`45410914`) are taken too: [rb3-packages.md](rb3-packages.md).
 
 ## Which packages
 
 No check (`kDlcRule` is empty): every package in the folder is on by default. A Rock Band package holds only folders at
 its root (`songs\`), which the launcher's rule cannot name; a folder shared with other games' packages should have
-those turned off on the page. Rock Band 3's packages (`45410914`) are made for a later engine.
+those turned off on the page.

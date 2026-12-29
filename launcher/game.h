@@ -261,7 +261,9 @@ inline constexpr DlcRule kDlcRule{};
 // The community's songs made for this game are the same: Onyx's Rock Band 2 packages (its rb2pkg) are CON packages,
 // saved games (content type 1) of this game's own title ID, 45410869, with the songs folder at their root. Without it
 // the DLC page passed them all by ("0 packages": a tester's folder of songs converted with Onyx; local_docs/35).
-inline constexpr uint32_t kRockBandExportTitles[] = {0x45410829, 0x45410869};
+// Rock Band 3's (45410914) are both: Harmonix's song DLC (type 2) and the community's songs, CON packages with the same
+// folder. The game reads them through src/rb3_songs.cpp.
+inline constexpr uint32_t kRockBandExportTitles[] = {0x45410829, 0x45410869, 0x45410914};
 inline constexpr DlcSavedGames kDlcSavedGames{.title_ids = kRockBandExportTitles, .root_folder = "songs"};
 
 // NativeXRenderer's pipeline list (its D129; RecompLauncher 3.14, pipelines.h): Play first runs the game's

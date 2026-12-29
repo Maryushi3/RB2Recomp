@@ -25,6 +25,7 @@ over it ([docs/deluxe.md](docs/deluxe.md)). To play, see the [releases](https://
 | **Pro drums**: round cymbal notes told apart from the pads, disco flip, a choice before the difficulty, a mark in the song list | Mods > Gameplay > "Pro drums", and a switch per cymbal (off by default) | [pro-drums.md](docs/pro-drums.md) |
 | **Polish letters** in song titles, artists and albums | `rb2_polish_letters` (on) | [polish-letters.md](docs/polish-letters.md) |
 | **Song search** in the song list, by title, artist and album: the blue fret, the guide button or a key | Settings > Game > "Song search" (on; F2) | [song-search.md](docs/song-search.md) |
+| **Rock Band 3's song packages**, official and custom, played as they are, with Polish titles and lyrics in UTF-8 | `rb2_rb3_songs` (on); turn the packages on on the DLC page | [rb3-packages.md](docs/rb3-packages.md) |
 | **Effects switch** of Rock Band guitars for the PlayStation 3, Wii and Xbox One; can be assigned on other guitars | Controls > "Effects switch" (found by itself) | [guitar-effects.md](docs/guitar-effects.md) |
 | **Song cache**: a button that clears it, and an automatic refresh when a package changed | DLC > "Clear song cache", "Refresh changed packages" (on) | [song-cache.md](docs/song-cache.md) |
 | **Portable folder**: song packages and profiles can be inside the game's folder, by relative paths | | |

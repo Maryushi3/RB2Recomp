@@ -752,6 +752,19 @@ REX_HOOK_RAW(sub_82281B08) {
 
 namespace rb2 {
 
+std::string Utf8ToGameText(std::string_view utf8, bool script) {
+  std::string out;
+  if (!FromUtf8(utf8, out)) return std::string(utf8);
+  if (!REXCVAR_GET(rb2_polish_letters)) {
+    for (char& c : out) {
+      const auto letter = std::find_if(kLetters.begin(), kLetters.end(), [&](const Letter& l) { return char(l.code) == c; });
+      if (letter != kLetters.end()) c = letter->plain;
+    }
+  }
+  for (size_t at = 0; !script && (at = out.find("\\q", at)) != std::string::npos;) out.replace(at, 2, "\"");
+  return out;
+}
+
 std::string GameTextToUtf8(std::string_view text) {
   std::string out;
   for (const char c : text) {

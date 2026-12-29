@@ -85,6 +85,8 @@ set(RB2_SOURCES
     src/pro_drums_charts.cpp
     src/pro_drums_menu.cpp
     src/quit_prompt.cpp
+    src/rb3_songs.cpp
+    src/rb3_translate.cpp
     src/screen_fx.cpp
     src/scripts.cpp
     src/song_search.cpp
