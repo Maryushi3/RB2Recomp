@@ -80,6 +80,7 @@ set(RB2_SOURCES
     src/main.cpp
     src/native_x_renderer_rb2.cpp
     src/options.cpp
+    src/polish_letters.cpp
     src/pro_drums.cpp
     src/pro_drums_charts.cpp
     src/pro_drums_menu.cpp
