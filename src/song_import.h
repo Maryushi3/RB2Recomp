@@ -1,0 +1,65 @@
+// rb2 - Clone Hero's and YARG's songs as Rock Band 2's (docs/song-import.md): a folder's notes.chart or notes.mid, its
+// song.ini, audio and picture, turned into the files of a song package. Nothing here needs the game or the SDK.
+
+#pragma once
+
+#include "rb3_translate.h"
+
+#include <cstdint>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace rb2::import {
+
+using Bytes = rb3::Bytes;
+
+// song.ini: its names in small letters, its texts UTF-8 without the markup of Clone Hero's (<color=...>).
+struct Settings {
+  std::map<std::string, std::string> values;
+
+  std::string Text(const std::string& name) const;
+  int Number(const std::string& name, int otherwise) const;
+};
+Settings ReadSettings(std::string_view ini);
+
+// What a song has of an instrument, by the game's names: drum, bass, guitar, vocals.
+struct PartInfo {
+  int gems[4] = {};  // easy to expert; a singer's are the notes of the only level there is
+};
+
+struct Notes {
+  Bytes mid;  // as Rock Band 3's, for rb3::TranslateSong
+  std::map<std::string, PartInfo> parts;
+  double first_ms = 0, last_ms = 0, end_ms = 0;
+  int open_in_chord = 0;    // open notes left out of a chord
+  int double_kicks = 0;     // of a second pedal: left out
+  bool pro_drums = false;
+  std::string error;        // not empty: no song came out
+  std::vector<std::string> remarks;
+};
+
+// `audio_ms`: the audio's length, 0 if not known. `text` turns UTF-8 into the bytes the game reads.
+Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& settings, double audio_ms,
+                const rb3::TextFor& text);
+
+// A Vorbis file as a .mogg that is not encrypted: the file as it is behind a seek table.
+struct Audio {
+  Bytes header;  // what goes before the file; empty: not a single Vorbis stream
+  int channels = 0, rate = 0;
+  double ms = 0;
+};
+Audio WrapVorbis(std::span<const uint8_t> ogg);
+
+// 256 x 256 RGBA as the game's picture file (DXT1 with its smaller copies).
+Bytes PictureFile(std::span<const uint8_t> rgba);
+
+// The song's name for the game's files: letters, digits and _, its own for each song.
+std::string KeyFor(const Settings& settings, std::span<const uint8_t> notes);
+
+// The song's entry for songs.dta as Rock Band 3's (UTF-8), for rb3::TranslateSongs. No instrument has channels of its own.
+std::string Entry(const std::string& key, const Settings& settings, const Notes& notes, const Audio& audio, bool picture);
+
+}  // namespace rb2::import

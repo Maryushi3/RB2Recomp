@@ -13,6 +13,8 @@
 
 #include "polish_letters.h"
 
+#include "game_text.h"
+
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -63,31 +65,9 @@ constexpr uint32_t kBitmapSize = 28, kBitmapNext = 24;  // u16 width, height, ro
 constexpr uint32_t kOrderDxt5 = 24;
 constexpr uint32_t kTextCaps = 252;  // RndText: 1 small letters, 2 capitals
 
-enum class Mark { kAcute, kDot, kOgonek, kStroke };
-struct Letter {
-  uint16_t unicode;
-  uint8_t code;
-  char plain;
-  Mark mark;
-};
-// The small letters, then their capitals in the same order. The codes keep clear of the quotes and dashes of
-// Windows-1252, which some fonts have.
-constexpr std::array<Letter, 16> kLetters = {{{0x105, 0x81, 'a', Mark::kOgonek},
-                                              {0x107, 0x82, 'c', Mark::kAcute},
-                                              {0x119, 0x83, 'e', Mark::kOgonek},
-                                              {0x142, 0x84, 'l', Mark::kStroke},
-                                              {0x144, 0x86, 'n', Mark::kAcute},
-                                              {0x15B, 0x87, 's', Mark::kAcute},
-                                              {0x17A, 0x88, 'z', Mark::kAcute},
-                                              {0x17C, 0x89, 'z', Mark::kDot},
-                                              {0x104, 0x8A, 'A', Mark::kOgonek},
-                                              {0x106, 0x8B, 'C', Mark::kAcute},
-                                              {0x118, 0x8C, 'E', Mark::kOgonek},
-                                              {0x141, 0x8D, 'L', Mark::kStroke},
-                                              {0x143, 0x8E, 'N', Mark::kAcute},
-                                              {0x15A, 0x8F, 'S', Mark::kAcute},
-                                              {0x179, 0x90, 'Z', Mark::kAcute},
-                                              {0x17B, 0x9D, 'Z', Mark::kDot}}};
+using rb2::kLetters;
+using rb2::Letter;
+using rb2::Mark;
 constexpr size_t kPairs = 8;
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
@@ -134,57 +114,6 @@ uint32_t Call(PPCContext& ctx, uint8_t* base, Function function, std::array<uint
 }
 
 // --- The text ---
-
-// U+0100 to U+017F without their marks, for the letters no font gets.
-constexpr std::string_view kPlainExtendedA =
-    "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUu"
-    "UuWwYyYZzZzZzs";
-static_assert(kPlainExtendedA.size() == 0x80);
-
-// A string of UTF-8 as the game's text, never longer; false (and nothing else) if it is not UTF-8 or only ASCII.
-bool FromUtf8(std::string_view text, std::string& out) {
-  out.clear();
-  bool any = false;
-  for (size_t i = 0; i < text.size();) {
-    const uint8_t lead = uint8_t(text[i]);
-    if (lead < 0x80) {
-      out += char(lead);
-      ++i;
-      continue;
-    }
-    const size_t length = lead >= 0xF0 && lead < 0xF5 ? 4 : lead >= 0xE0 ? 3 : 2;
-    if (lead < 0xC2 || lead > 0xF4 || i + length > text.size()) return false;
-    uint32_t c = lead & (0xFF >> (length + 1));
-    for (size_t k = 1; k < length; ++k) {
-      const uint8_t next = uint8_t(text[i + k]);
-      if ((next & 0xC0) != 0x80) return false;
-      c = c << 6 | (next & 0x3F);
-    }
-    i += length;
-    any = true;
-    const auto letter = std::find_if(kLetters.begin(), kLetters.end(), [&](const Letter& l) { return l.unicode == c; });
-    if (letter != kLetters.end()) {
-      out += char(letter->code);
-    } else if (c == 0xA0) {
-      out += ' ';
-    } else if (c > 0xA0 && c < 0x100) {
-      out += char(c);
-    } else if (c >= 0x100 && c < 0x180) {
-      out += kPlainExtendedA[c - 0x100];
-    } else if (c >= 0x2010 && c <= 0x2015) {
-      out += '-';
-    } else if (c >= 0x2018 && c <= 0x201B) {
-      out += '\'';
-    } else if (c >= 0x201C && c <= 0x201F) {
-      out += "\\q";  // the scripts' quote within a string
-    } else if (c == 0x2026) {
-      out += "...";
-    } else if (c != 0xFEFF) {
-      out += '?';
-    }
-  }
-  return any;
-}
 
 // The bytes of Windows-1252 that are not ISO 8859-1's, as plain letters: some are the Polish letters' codes here.
 constexpr std::string_view kPlainWindows = "E?,f,.||^%S<O?Z??''''*--~ts>o?zY";
@@ -690,7 +619,7 @@ REX_HOOK_RAW(sub_8266EEA0) {
   const size_t size = length - 2;
   if (std::none_of(text, text + size, [](char c) { return uint8_t(c) >= 0x80; })) return;
   std::string own;
-  if (!FromUtf8({text, size}, own)) {
+  if (!rb2::GameTextFromUtf8({text, size}, own)) {
     for (size_t i = 0; i < size; ++i) {
       const uint8_t c = uint8_t(text[i]);
       if (c >= 0x80 && c < 0xA0) text[i] = kPlainWindows[c - 0x80];
@@ -754,7 +683,7 @@ namespace rb2 {
 
 std::string Utf8ToGameText(std::string_view utf8, bool script) {
   std::string out;
-  if (!FromUtf8(utf8, out)) return std::string(utf8);
+  if (!rb2::GameTextFromUtf8(utf8, out)) return std::string(utf8);
   if (!REXCVAR_GET(rb2_polish_letters)) {
     for (char& c : out) {
       const auto letter = std::find_if(kLetters.begin(), kLetters.end(), [&](const Letter& l) { return char(l.code) == c; });

@@ -1,0 +1,38 @@
+# Songs of Clone Hero and YARG
+
+`import_songs` turns a library of Clone Hero's and YARG's songs (folders with a `song.ini` and `notes.chart` or `notes.mid`)
+into one folder package of Rock Band 2. It reads the library only.
+
+    cmake --build --preset win-amd64-release --target import_songs
+    import_songs LIBRARY PACKAGE [--notes FOLDER] [--only TEXT]
+
+`PACKAGE` goes to `<user data>/0000000000000000/45410869/00000002/<name>`. The game remembers a package's songs by its name:
+after another import give the folder a new name, or clear the song cache in the launcher. `PACKAGE/import.tsv` says what
+became of each song. `--only` takes the folders whose path has the text in it; `--notes` writes every song's notes, also of
+those left out of the package.
+
+## What comes over
+
+- **Guitar, bass** with all levels, open notes, sustains, Overdrive and solos. Which notes are hammered is worked out by the
+  source's rules (Clone Hero's gap for .chart, `hopo_frequency` or a third of a beat for .mid, forced notes, taps) and
+  written down for each note of Hard and Expert; the game has no such marks for Easy and Medium. Taps are hammer-ons.
+  Rhythm guitar is the bass, and keys the guitar, of songs without one.
+- **Drums** with cymbals, for [pro drums](pro-drums.md), fills and solos. Five lanes become four. Second-pedal kicks are left
+  out. One set of cymbal marks serves all levels: Expert's.
+- **Vocals** of .mid songs. A .chart's lyrics have no pitches and are left out. Harmonies are not played.
+- **Sections**, the texts of the song, its picture, and a venue made as for [Rock Band 3's songs](dlc.md).
+- **Audio**: a song with a single Vorbis file keeps that file as it is, behind a seek table. All instruments share it, so a
+  missed note does not silence anything. Songs with several files, or with Opus or MP3, are left out for now ("audio to
+  encode" in the report).
+
+## Left as they are
+
+- Open notes within a chord lose the open note: the game cannot judge both.
+- Drum hits, and notes of a chord, a few ticks apart (1/48 of a beat) are one.
+- `delay` and `Offset` move the notes by the tempo of the first bar.
+- Levels without notes are not marked "Expert only" yet: `src/song_levels.cpp` reads package files, not folders.
+
+## In the game
+
+The drums of a song whose instruments share the audio have no channels of their own, for which the game crashed
+(`src/mixed_songs.cpp`). Such packages need this build.

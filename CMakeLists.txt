@@ -90,6 +90,7 @@ set(RB2_SOURCES
     src/screen_fx.cpp
     src/scripts.cpp
     src/song_levels.cpp
+    src/game_text.cpp
     src/mixed_songs.cpp
     src/open_notes.cpp
     src/song_search.cpp
@@ -163,3 +164,8 @@ if(WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/res/icon.ico")
     endif()
 endif()
+
+# Clone Hero and YARG songs as a song package (docs/song-import.md); built when asked for: --target import_songs.
+add_executable(import_songs EXCLUDE_FROM_ALL src/import_songs.cpp src/song_import.cpp src/rb3_translate.cpp src/game_text.cpp)
+target_compile_features(import_songs PRIVATE cxx_std_20)
+set_target_properties(import_songs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
