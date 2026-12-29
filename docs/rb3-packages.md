@@ -29,6 +29,10 @@ extracted files. Songs that are Rock Band 2's already (they have a `midi_file`) 
 - **Keys:** not in Rock Band 2. In a song with keys and no guitar, the guitar plays them.
 - **Harmonies:** the lead only.
 - **Pro drums** work: Rock Band 3's charts tell toms from cymbals.
+- **Source:** Deluxe's sorting "By location" groups the songs by their `game_origin`. Official songs are "Rock Band 3
+  DLC" (`rb3dlc`, as Deluxe itself calls the ones it knows), others what their package says: "Guitar Hero 5", "Lane
+  Breakers", "Custom Songs". One that says nothing gets "Rock Band 3 DLC" or "Custom Songs" by its package's type.
+  Deluxe's `rb_blitz`, which has no name in its texts, becomes "Rock Band Blitz".
 - **Texts:** UTF-8 if valid as such, else Windows-1252, for each text on its own; then as in
   [polish-letters.md](polish-letters.md). The lyrics too, whose track has no encoding of its own to tell.
 

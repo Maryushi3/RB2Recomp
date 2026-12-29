@@ -89,6 +89,7 @@ set(RB2_SOURCES
     src/rb3_translate.cpp
     src/screen_fx.cpp
     src/scripts.cpp
+    src/song_levels.cpp
     src/song_search.cpp
     src/startup.cpp
     src/usb_mic_events.cpp

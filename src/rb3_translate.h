@@ -24,9 +24,10 @@ struct Song {
   bool keys = false;   // no guitar: the keys are played on it
 };
 
-// songs.dta: every song's entry as Rock Band 2's. `keep` says whether a song can be played at all.
+// songs.dta: every song's entry as Rock Band 2's. `keep` says whether a song can be played at all; `origin` is the
+// source (game_origin) of the songs that name none, empty for none.
 std::string TranslateSongs(std::string_view dta, const TextFor& text, const std::function<bool(const Song&)>& keep,
-                           std::vector<Song>& songs);
+                           std::vector<Song>& songs, std::string_view origin = {});
 
 struct Translated {
   Bytes mid, milo, weights;

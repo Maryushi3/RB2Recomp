@@ -42,6 +42,7 @@ WHAT IS DIFFERENT FROM THE ORIGINAL
 - Polish letters in song titles, artists and albums.
 - A search in the song list: the blue fret (X), the guide button or F2.
 - Rock Band 3 song packages, official and custom, played without converting them.
+- Songs with notes for some difficulty levels only are marked, and the empty levels cannot be chosen.
 - A button that clears the song cache, and a refresh of changed song packages: the DLC page.
 - Fewer dropped frames when the songs are on a slow or external drive, and less delay with Low latency audio.
 - Your saves are inside this folder (userdata\store), apart from the original's.

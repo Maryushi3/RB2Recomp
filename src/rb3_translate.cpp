@@ -187,7 +187,7 @@ std::string ToUtf8(std::string_view s) {
 }
 
 std::string TranslateSongs(std::string_view dta, const TextFor& text, const std::function<bool(const Song&)>& keep,
-                           std::vector<Song>& songs) {
+                           std::vector<Song>& songs, std::string_view origin) {
   std::vector<Node> entries;
   size_t at = dta.starts_with("\xEF\xBB\xBF") ? 3 : 0;
   while (at < dta.size()) {
@@ -256,6 +256,15 @@ std::string TranslateSongs(std::string_view dta, const TextFor& text, const std:
             std::string("(base_points 0)")}) {
         entry.items.push_back(Made(field));
       }
+    }
+    // Deluxe sorts and names the songs by their source; the songs it knows itself have its spelling.
+    if (Node* source = Find(entry, "game_origin")) {
+      for (Node& item : source->items) {
+        if (!item.open && Bare(item.text) == "rb3_dlc") item.text = "rb3dlc";
+        if (!item.open && Bare(item.text) == "lanebreakersdlc") item.text = "lanebreakers";
+      }
+    } else if (!origin.empty()) {
+      entry.items.push_back(Made("(game_origin " + std::string(origin) + ")"));
     }
     Write(entry, text, out);
     out += '\n';

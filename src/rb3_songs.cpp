@@ -28,6 +28,7 @@
 
 #include "polish_letters.h"
 #include "rb3_translate.h"
+#include "scripts.h"
 
 REXCVAR_DEFINE_BOOL(rb2_rb3_songs, true, "RB2",
                     "Rock Band 3's song packages can be played as they are; false = the game leaves their songs out");
@@ -286,7 +287,9 @@ class SongDevice final : public Device {
           REXLOG_WARN("[rb3] {} left out: {}", song.path, reason);
           return false;
         },
-        list->songs);
+        list->songs, package_->header().metadata.content_type == rex::system::XContentType::kMarketplaceContent
+                         ? "rb3dlc"
+                         : "ugc_plus");
     REXLOG_INFO("[rb3] {}: {} of its {} songs translated from Rock Band 3, in {:.0f} ms",
                 rex::path_to_utf8(package_->host_path().filename()), list->songs.size(),
                 list->songs.size() + size_t(left_out), Milliseconds(start));
@@ -297,6 +300,22 @@ class SongDevice final : public Device {
   std::unique_ptr<StfsContainerDevice> package_;
   std::unique_ptr<SongEntry> root_;
 };
+
+// Deluxe's own list of Rock Band 3's songs has a source that its texts do not name: rb_blitz, for blitz.
+[[maybe_unused]] const bool g_registered = [] {
+  using namespace rb2::scripts;
+  OnRead([](PPCContext& ctx, uint8_t* base, std::string_view name, uint32_t script) {
+    if (!IsFile(name, "rb3_metadata.dta") && !IsFile(name, "official_additional_metadata.dta")) return;
+    const uint32_t blitz = Parse(ctx, base, "blitz");
+    if (blitz == 0 || Count(base, blitz) != 1) return;
+    int done = 0;
+    for (uint32_t node; done < 1000 && (node = FindNode(base, script, "rb_blitz")) != 0; ++done) {
+      Store32(base, node, Load32(base, NodeAt(base, blitz, 0)));
+    }
+    REXLOG_INFO("[rb3] {}: {} songs of Rock Band Blitz named", name, done);
+  });
+  return true;
+}();
 
 }  // namespace
 
