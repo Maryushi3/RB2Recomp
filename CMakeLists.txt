@@ -86,6 +86,8 @@ set(RB2_SOURCES
     src/pro_drums_menu.cpp
     src/quit_prompt.cpp
     src/screen_fx.cpp
+    src/scripts.cpp
+    src/song_search.cpp
     src/startup.cpp
     src/usb_mic_events.cpp
     src/vocals.cpp

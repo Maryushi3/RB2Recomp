@@ -160,8 +160,9 @@ inline constexpr std::array<Language, 0> kLanguages{};
 // (src/gameplay.cpp, docs/gameplay.md; Gustavo, 2026-11-27): no strum limit, the infinite front-end, the hammer-on lock
 // (on, as on the console), an overstrum keeping the sustain, HOPOs on chords, pro drums and the cymbals the kit has
 // (src/pro_drums.cpp, docs/pro-drums.md), off as on the console. Game > Starting the game: the logos'
-// minimum time and the intro cinematic skipped (src/intro.cpp, docs/intro.md), off as on the console.
-inline constexpr std::array<Toggle, 20> kToggles{{
+// minimum time and the intro cinematic skipped (src/intro.cpp, docs/intro.md), off as on the console. Game: the song
+// list's search and the guide button for it (src/song_search.cpp, docs/song-search.md), on.
+inline constexpr std::array<Toggle, 22> kToggles{{
     {"rb2_fx_bloom", true, ToggleGroup::kScreenEffects},
     {"rb2_fx_depth_of_field", true, ToggleGroup::kScreenEffects},
     {"rb2_fx_color", true, ToggleGroup::kScreenEffects},
@@ -182,6 +183,8 @@ inline constexpr std::array<Toggle, 20> kToggles{{
     {"rb2_pro_cymbal_blue", true, ToggleGroup::kModsGameplay, "rb2_pro_drums", ToggleShown::kAlways, true},
     {"rb2_pro_cymbal_green", true, ToggleGroup::kModsGameplay, "rb2_pro_drums", ToggleShown::kAlways, true},
     {"rb2_skip_intro", false, ToggleGroup::kStart},
+    {"rb2_song_search", true, ToggleGroup::kGame},
+    {"rb2_search_guide", true, ToggleGroup::kGame, "rb2_song_search", ToggleShown::kAlways, true},
 }};
 
 // Rows of the game's own with several values (game_types.h's Choice, launcher 3.29). Mods > Highway, GH Warriors of
@@ -207,7 +210,13 @@ inline constexpr const char* kHopoLeniencies[] = {"0", "30", "60", "90", "120"};
 inline constexpr const char* kAutoplays[] = {"none", "others", "all"};
 // Graphics > Screen effects: the depth of field's strength, under its switch (src/screen_fx.cpp, docs/screen-effects.md).
 inline constexpr const char* kDofStrengths[] = {"100", "75", "50", "25"};
-inline constexpr std::array<Choice, 10> kChoices{{
+// Game: the key that opens the song list's search (the SDK's names of keys, rex/ui/keybinds.h; those of its overlays and
+// of the window are left out). A key the player plays with does not open it.
+inline constexpr const char* kSearchKeys[] = {
+    "None", "F1", "F2", "F5", "F6", "F8", "F12", "Insert", "Delete", "Home", "End", "PageUp", "PageDown", "Tab", "Backspace",
+    "Slash", "Backslash", "Minus", "Plus", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P",
+    "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+inline constexpr std::array<Choice, 11> kChoices{{
     {"rb2_highway_scale", kHighwayScales, "100", ToggleGroup::kModsHighway, " %"},
     {"rb2_highway_length", kHighwayLengths, "100", ToggleGroup::kModsHighway, " %"},
     {"rb2_highway_perspective", kHighwayPerspectives, "100", ToggleGroup::kModsHighway, " %"},
@@ -219,6 +228,7 @@ inline constexpr std::array<Choice, 10> kChoices{{
     {"rb2_autoplay", kAutoplays, "none", ToggleGroup::kModsTools, "", true},
     {"rb2_fx_depth_of_field_strength", kDofStrengths, "100", ToggleGroup::kScreenEffects, " %", false,
      "rb2_fx_depth_of_field"},
+    {"bind_song_search", kSearchKeys, "F2", ToggleGroup::kGame, "", true, "rb2_song_search"},
 }};
 // Launcher 3.30's Mods > Highway gallery and preview (read from a Neversoft pak): not for this game's engine; its rows
 // above are shown without them.

@@ -2,22 +2,21 @@
 //
 // - the choice: a guitarist picks guitar or bass before the difficulty, in the panel each player has there
 //   (ui/seldiff.dta, seldiffpart_player.milo). A drummer's panel has the same two buttons and skips them. With
-//   rb2_pro_drums they ask for drums or pro drums. The game's script stays its own: when it is read (sub_8266D4C8,
-//   DataReadFile), a few of its commands are put inside others, parsed from the text below by the game itself
-//   (sub_8266D420, DataReadString). Script variables hold the state: $rb2_pro_asked, whether this drummer has answered,
-//   and $rb2_pro_drums, the answer, which pro_drums.cpp reads when a song's notes are loaded;
+//   rb2_pro_drums they ask for drums or pro drums. The game's script stays its own: when it is read (scripts.h), a
+//   few of its commands are put inside others. Script variables hold the state: $rb2_pro_asked, whether this drummer
+//   has answered, and $rb2_pro_drums, the answer, which pro_drums.cpp reads when a song's notes are loaded;
 // - the mark: in the song list, the difficulties below the album's cover say "pro drum" for a song whose chart tells
 //   cymbals from toms (ui/song_select.dta, patched the same way). The script asks for each song by "reading" a script
 //   named rb2_pro/<song>, which is answered here with 1 or 0. Harmonix's songs do. Of the Rock Band Network's (UGC_...)
 //   only some have tom notes: those are looked up in the packages' .mid files, on a thread of their own.
 
 #include "pro_drums.h"
+#include "scripts.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem/devices/stfs_container_device.h>
 #include <rex/filesystem/entry.h>
 #include <rex/filesystem/file.h>
-#include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
 #include <rex/string.h>
@@ -43,108 +42,14 @@ REXCVAR_DEFINE_BOOL(rb2_finish_menu_sounds, true, "RB2",
                     "The sound of the last menu choice before a song is not cut short: the menus' sounds stop when the "
                     "song's venue is loaded (false: when the loading screen starts, as the game's script does)");
 
-REX_EXTERN(__imp__sub_8266D4C8);
-REX_EXTERN(sub_8266D420);  // DataReadString: r3 a script's text -> its DataArray
-REX_EXTERN(sub_822F1B68);  // operator new
-
 namespace {
 
+using namespace rb2::scripts;
 using rex::X_STATUS;  // X_STATUS_SUCCESS's type
-
-uint32_t Load32(const uint8_t* base, uint32_t address) {
-  uint32_t value;
-  std::memcpy(&value, base + address, sizeof(value));
-  return __builtin_bswap32(value);
-}
-
-void Store32(uint8_t* base, uint32_t address, uint32_t value) {
-  value = __builtin_bswap32(value);
-  std::memcpy(base + address, &value, sizeof(value));
-}
-
-std::string_view Text(const uint8_t* base, uint32_t text, size_t limit = 256) {
-  if (text == 0) return {};
-  const char* chars = reinterpret_cast<const char*>(base + text);
-  return std::string_view(chars, strnlen(chars, limit));
-}
-
-template <typename Function>
-uint32_t Call(PPCContext& ctx, uint8_t* base, Function function, uint32_t r3) {
-  PPCContext saved = ctx;
-  ctx.r1.u64 = ctx.r1.u32 - 0x200;
-  Store32(base, ctx.r1.u32, saved.r1.u32);
-  ctx.r3.u64 = r3;
-  function(ctx, base);
-  const uint32_t result = ctx.r3.u32;
-  ctx = saved;
-  return result;
-}
 
 bool Offered() {
   static const bool offered = REXCVAR_GET(rb2_pro_drums);
   return offered;
-}
-
-// --- The game's scripts: a DataArray is +0 its nodes ({value, type}), +8 their count ---
-
-constexpr uint32_t kTypeVariable = 2, kTypeSymbol = 5, kTypeArray = 0x10, kTypeCommand = 0x11, kTypeProperty = 0x13;
-
-bool HoldsArray(uint32_t type) { return type == kTypeArray || type == kTypeCommand || type == kTypeProperty; }
-
-uint32_t Count(const uint8_t* base, uint32_t array) {
-  const int16_t count = int16_t(Load32(base, array + 8) >> 16);
-  return count > 0 ? uint32_t(count) : 0;
-}
-
-uint32_t NodeAt(const uint8_t* base, uint32_t array, uint32_t index) { return Load32(base, array) + 8 * index; }
-
-std::string_view Name(const uint8_t* base, uint32_t array) {
-  if (Count(base, array) == 0) return {};
-  const uint32_t node = NodeAt(base, array, 0);
-  return Load32(base, node + 4) == kTypeSymbol ? Text(base, Load32(base, node)) : std::string_view();
-}
-
-// The array in `array` that starts with a symbol, as DataArray::FindArray; 0 = none.
-uint32_t Child(const uint8_t* base, uint32_t array, std::string_view name) {
-  for (uint32_t i = 0; i < Count(base, array); ++i) {
-    const uint32_t node = NodeAt(base, array, i);
-    if (Load32(base, node + 4) == kTypeArray && Name(base, Load32(base, node)) == name) return Load32(base, node);
-  }
-  return 0;
-}
-
-uint32_t FindNode(const uint8_t* base, uint32_t array, std::string_view symbol) {
-  for (uint32_t i = 0; i < Count(base, array); ++i) {
-    const uint32_t node = NodeAt(base, array, i), type = Load32(base, node + 4), value = Load32(base, node);
-    if (type == kTypeSymbol && Text(base, value) == symbol) return node;
-    if (HoldsArray(type)) {
-      if (const uint32_t found = FindNode(base, value, symbol)) return found;
-    }
-  }
-  return 0;
-}
-
-uint32_t Parse(PPCContext& ctx, uint8_t* base, const std::string& text) {
-  const uint32_t at = Call(ctx, base, sub_822F1B68, uint32_t(text.size() + 1));
-  if (at == 0) return 0;
-  std::memcpy(base + at, text.c_str(), text.size() + 1);
-  return Call(ctx, base, sub_8266D420, at);  // both are kept for good: the game's script points into them
-}
-
-// The command `index` of a handler goes inside a new one, where that says RB2_ORIGINAL.
-bool Wrap(PPCContext& ctx, uint8_t* base, uint32_t handler, uint32_t index, const std::string& text) {
-  if (handler == 0 || index >= Count(base, handler)) return false;
-  const uint32_t node = NodeAt(base, handler, index);
-  if (Load32(base, node + 4) != kTypeCommand) return false;
-  const uint32_t parsed = Parse(ctx, base, text);
-  const uint32_t place = parsed ? FindNode(base, parsed, "RB2_ORIGINAL") : 0;
-  if (place == 0) return false;
-  const uint32_t wrapper = NodeAt(base, parsed, 0);
-  Store32(base, place, Load32(base, node));
-  Store32(base, place + 4, kTypeCommand);
-  Store32(base, node, Load32(base, wrapper));
-  Store32(base, node + 4, Load32(base, wrapper + 4));
-  return true;
 }
 
 // The address of $rb2_pro_drums' node.
@@ -212,7 +117,7 @@ int PatchScreens(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32
 
 void AddChoice(PPCContext& ctx, uint8_t* base, uint32_t screens) {
   const uint32_t variable = Parse(ctx, base, "$rb2_pro_drums");
-  if (variable == 0 || Count(base, variable) != 1 || Load32(base, NodeAt(base, variable, 0) + 4) != kTypeVariable) {
+  if (variable == 0 || Count(base, variable) != 1 || Load32(base, NodeAt(base, variable, 0) + 4) != kVariable) {
     REXLOG_WARN("[pro drums] no script variable: the menus do not ask, pro drums are played");
     return;
   }
@@ -266,7 +171,7 @@ int WrapStops(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32_t>
   for (uint32_t i = 0; i < Count(base, array); ++i) {
     const uint32_t node = NodeAt(base, array, i), type = Load32(base, node + 4), value = Load32(base, node);
     if (!HoldsArray(type)) continue;
-    if (type == kTypeCommand && Name(base, value) == "synth" && FindNode(base, value, "stop_all_sfx") != 0) {
+    if (type == kCommand && Name(base, value) == "synth" && FindNode(base, value, "stop_all_sfx") != 0) {
       done += Wrap(ctx, base, array, i,
                    "{unless {&& $rb2_late_stop {|| {== {gamemode get game_screen} game_screen}"
                    " {== {gamemode get game_screen} h2h_game_screen}}} RB2_ORIGINAL}");
@@ -281,11 +186,11 @@ int WrapStops(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32_t>
 uint32_t FindWorldPanel(const uint8_t* base, uint32_t script) {
   for (uint32_t i = 0; i < Count(base, script); ++i) {
     const uint32_t node = NodeAt(base, script, i);
-    if (Load32(base, node + 4) != kTypeCommand) continue;
+    if (Load32(base, node + 4) != kCommand) continue;
     const uint32_t panel = Load32(base, node);
     if (Name(base, panel) != "new" || Count(base, panel) < 3) continue;
     const uint32_t name = NodeAt(base, panel, 2);
-    if (Load32(base, name + 4) == kTypeSymbol && Text(base, Load32(base, name)) == "world_panel") return panel;
+    if (Load32(base, name + 4) == kSymbol && Text(base, Load32(base, name)) == "world_panel") return panel;
   }
   return 0;
 }
@@ -294,7 +199,7 @@ void PatchGame(PPCContext& ctx, uint8_t* base, uint32_t script) {
   const uint32_t panel = FindWorldPanel(base, script);
   if (panel == 0) return;  // config/ may have a script of this name too
   const uint32_t variable = Parse(ctx, base, "$rb2_late_stop");
-  if (variable == 0 || Count(base, variable) != 1 || Load32(base, NodeAt(base, variable, 0) + 4) != kTypeVariable ||
+  if (variable == 0 || Count(base, variable) != 1 || Load32(base, NodeAt(base, variable, 0) + 4) != kVariable ||
       !Wrap(ctx, base, Child(base, panel, "finish_load"), 1, "{do {synth stop_all_sfx} RB2_ORIGINAL}")) {
     REXLOG_WARN("[menus] the game screen's script is not the known one: the menus' sounds stop early");
     return;
@@ -373,33 +278,31 @@ bool ProDrumsChosen(const uint8_t* base) {
 
 }  // namespace rb2
 
-// DataReadFile: r3 the script's name, r4 warn -> its DataArray.
-REX_HOOK_RAW(sub_8266D4C8) {
-  const std::string name(Text(base, ctx.r3.u32));
-  constexpr std::string_view kQuestion = "rb2_pro/";
-  if (const size_t at = name.find(kQuestion); at != std::string::npos && Offered()) {
-    const uint32_t text = ctx.r1.u32 - 0x40;  // below the caller's frame, and above Call's
-    base[text] = IsPro(std::string_view(name).substr(at + kQuestion.size())) ? '1' : '0';
-    base[text + 1] = 0;
-    ctx.r3.u64 = Call(ctx, base, sub_8266D420, text);
-    return;
-  }
-  __imp__sub_8266D4C8(ctx, base);
-  if (ctx.r3.u32 != 0 && REXCVAR_GET(rb2_finish_menu_sounds)) {
-    if (name == "loading.dta" || name.ends_with("/loading.dta")) {
+namespace {
+
+// Before the game reads its first script.
+[[maybe_unused]] const bool g_registered = [] {
+  OnQuestion("rb2_pro/", [](PPCContext&, uint8_t*, std::string_view song) { return Offered() && IsPro(song) ? 1 : 0; });
+  OnRead([](PPCContext& ctx, uint8_t* base, std::string_view name, uint32_t script) {
+    if (REXCVAR_GET(rb2_finish_menu_sounds)) {
+      if (IsFile(name, "loading.dta")) {
+        std::set<uint32_t> seen;
+        REXLOG_INFO("[menus] the loading screen's stops can wait ({} of 2)", WrapStops(ctx, base, script, seen));
+      } else if (IsFile(name, "game.dta")) {
+        PatchGame(ctx, base, script);
+      }
+    }
+    if (!Offered()) return;
+    if (IsFile(name, "seldiff.dta")) {
+      AddChoice(ctx, base, script);
+    } else if (IsFile(name, "song_select.dta")) {
       std::set<uint32_t> seen;
-      REXLOG_INFO("[menus] the loading screen's stops can wait ({} of 2)", WrapStops(ctx, base, ctx.r3.u32, seen));
-    } else if (name == "game.dta" || name.ends_with("/game.dta")) {
-      PatchGame(ctx, base, ctx.r3.u32);
+      if (PatchDetails(ctx, base, script, seen) != 0) {  // config/ has a script of this name too
+        REXLOG_INFO("[pro drums] the song list tells the songs with cymbals");
+      }
     }
-  }
-  if (!Offered() || ctx.r3.u32 == 0) return;
-  if (name == "seldiff.dta" || name.ends_with("/seldiff.dta")) {
-    AddChoice(ctx, base, ctx.r3.u32);
-  } else if (name == "song_select.dta" || name.ends_with("/song_select.dta")) {
-    std::set<uint32_t> seen;
-    if (PatchDetails(ctx, base, ctx.r3.u32, seen) != 0) {  // config/ has a script of this name too
-      REXLOG_INFO("[pro drums] the song list tells the songs with cymbals");
-    }
-  }
-}
+  });
+  return true;
+}();
+
+}  // namespace

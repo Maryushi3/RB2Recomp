@@ -23,6 +23,7 @@ Building the game, its configuration and how the SDK is modified: [development.m
 | [audio-mixer-barrier.md](audio-mixer-barrier.md): the sound stops, two processors stay at 100 % and a song never ends (a race between the audio library's two mixing threads) | Fixed (`src/audio_barrier.cpp`) |
 | [guitar-effects.md](guitar-effects.md): the guitar's sound effects without a Rock Band guitar (its effects switch) | The launcher's effect and the D-pad (`src/guitar_fx.cpp`) |
 | [polish-letters.md](polish-letters.md): Polish letters in the titles, artists and albums of songs | Letters made from the fonts' own (`src/polish_letters.cpp`) |
+| [song-search.md](song-search.md): finding a song in a long list | A search window that the list follows (`src/song_search.cpp`, `src/scripts.cpp`) |
 | [song-cache.md](song-cache.md): an edited song package keeps its old titles | The launcher clears the game's song cache, by a button or by itself (`recomp_launcher/dlc.cpp`) |
 | [highway.md](highway.md): the note highway's size, length and perspective, as in GH Warriors of Rock | The launcher's Mods > Highway (`src/highway.cpp`) |
 | [gameplay.md](gameplay.md): Mods > Gameplay: no strum limit, the hit window's presets, sustain leniency, infinite front-end, RB2's own margins | Options (`src/gameplay.cpp`) |

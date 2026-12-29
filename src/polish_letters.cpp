@@ -11,6 +11,8 @@
 // - the order: the song list sorts by the plain letters of the game's own table (filled by sub_824F75A8), which gets the
 //   Polish ones: a song that starts with an L with a stroke is among the L's, not with those that start with a number.
 
+#include "polish_letters.h"
+
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -747,3 +749,27 @@ REX_HOOK_RAW(sub_82281B08) {
   }
   __imp__sub_82281B08(ctx, base);
 }
+
+namespace rb2 {
+
+std::string GameTextToUtf8(std::string_view text) {
+  std::string out;
+  for (const char c : text) {
+    uint32_t code = uint8_t(c);
+    const auto letter = std::find_if(kLetters.begin(), kLetters.end(), [&](const Letter& l) { return l.code == code; });
+    if (letter != kLetters.end()) {
+      code = letter->unicode;
+    } else if (code >= 0x80 && code < 0xA0) {
+      code = uint8_t(kPlainWindows[code - 0x80]);
+    }
+    if (code < 0x80) {
+      out += char(code);
+    } else {
+      out += char(0xC0 | code >> 6);
+      out += char(0x80 | (code & 0x3F));
+    }
+  }
+  return out;
+}
+
+}  // namespace rb2

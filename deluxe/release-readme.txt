@@ -40,6 +40,7 @@ WHAT IS DIFFERENT FROM THE ORIGINAL
 - Pro drums: Mods > Gameplay > Pro drums. Off until you turn it on.
 - The effects switch of Rock Band guitars for the PlayStation 3, the Wii and the Xbox One: Controls > Effects switch.
 - Polish letters in song titles, artists and albums.
+- A search in the song list: the blue fret (X), the guide button or F2.
 - A button that clears the song cache, and a refresh of changed song packages: the DLC page.
 - Fewer dropped frames when the songs are on a slow or external drive, and less delay with Low latency audio.
 - Your saves are inside this folder (userdata\store), apart from the original's.

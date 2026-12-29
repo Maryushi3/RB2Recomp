@@ -21,6 +21,7 @@
 #include "options.h"
 #include "project.h"
 #include "quit_prompt.h"
+#include "song_search.h"
 #include "startup.h"
 #include "widescreen.h"
 
@@ -107,8 +108,11 @@ class Rb2App : public rex::ReXApp {
   }
 
   // Ultrawide's black bars outside a song (src/widescreen.cpp, rb2_menu_bars): a dialog of the SDK's ImGui layer for
-  // the whole session.
-  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override { menu_bars_ = rb2::CreateMenuBars(drawer); }
+  // the whole session. The song list's search (src/song_search.cpp): its key.
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    menu_bars_ = rb2::CreateMenuBars(drawer);
+    rb2::SetUpSongSearch();
+  }
   void OnShutdown() override { menu_bars_.reset(); }
 
   // On exit, log whether the game asked to launch another executable.
