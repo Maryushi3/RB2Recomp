@@ -219,7 +219,7 @@ constexpr uint32_t kRenderer = 0x82B5BF58;
 constexpr uint32_t kVertexSize = 80;
 constexpr uint32_t kVectorName = 0x82036A98;
 constexpr uint32_t kGroupObject = 320;
-constexpr float kHopoWidth = 0.55f;          // of the bar
+constexpr float kHopoWidth = 0.80f;          // of the bar, without its ends
 
 std::vector<uint32_t> Meshes(const uint8_t* base, uint32_t widget) {
   std::vector<uint32_t> meshes;
@@ -280,7 +280,7 @@ constexpr Picture kPictures[] = {
 
 // The kick bar, shorter: its top follows the highway's curve, a metal piece at each end, a metal edge in front.
 Shape ShortBar(const Picture& p) {
-  constexpr float kHalf = 9.8f * kHopoWidth, kEnd = 0.54f, kEdge = 0.11f, kDepth = 0.35f;
+  constexpr float kHalf = 9.8f * kHopoWidth, kEnd = 1.45f, kEdge = 0.11f, kDepth = 0.35f;
   constexpr int kPieces = 6;
   const auto height = [&](float x) { return p.lift - 0.05f - 0.0049f * x * x; };
   Shape shape;
@@ -295,7 +295,7 @@ Shape ShortBar(const Picture& p) {
   if (p.metal_u0 == 0.0f) return shape;
   shape.Strip(edge);
   for (const float side : {-1.0f, 1.0f}) {
-    const float inner = side * kHalf, outer = side * (kHalf + kEnd), z = height(kHalf) + 0.18f;
+    const float inner = side * kHalf, outer = side * (kHalf + kEnd), z = height(kHalf) + 0.35f;
     std::vector<std::pair<Vertex, Vertex>> cap = {
         {{inner, p.front - kEdge, z, 0, -0.1f, 1, p.metal_u0, p.metal_v0}, {inner, p.back + kEdge, z, 0, 0.1f, 1, p.metal_u0, p.metal_v1}},
         {{outer, p.front, z - kDepth, side * 0.9f, -0.1f, 0.5f, p.metal_u1, p.metal_v0},
