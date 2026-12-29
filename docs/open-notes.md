@@ -6,7 +6,7 @@ have them; the game ignored those notes.
 **Now**, with `rb2_open_notes` (on):
 
 - **The look:** the drums' orange kick bar across the highway. One that need not be strummed (a hammer-on or pull-off) is a
-  shorter bar. A sustain is two tails along the highway's edges, where they are in no lane's way. Overdrive and missed
+  slightly shorter bar with wide silver ends. A sustain is two tails along the highway's edges, where they are in no lane's way. Overdrive and missed
   notes look as they do for the kick.
 - **The playing:** strum with no fret held; a fret held is a miss. A strum just before the last fret is let go counts,
   within Mods > Gameplay's strum leniency. Letting go of the last fret plays an open pull-off, and pressing a fret plays a
