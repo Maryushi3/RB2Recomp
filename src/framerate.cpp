@@ -52,6 +52,9 @@ REXCVAR_DEFINE_INT32(rb2_frame_rate, 60, "RB2",
                      "at that rate (video_mode_refresh_rate, set at startup) and the game presents on every one; its "
                      "clocks are real time, so it keeps its speed");
 
+REXCVAR_DEFINE_BOOL(rb2_smooth_song_start, true, "RB2",
+                    "The song's clock meets the music without a jump when the audio starts (false: as on the console)");
+
 REXCVAR_DECLARE(bool, rb2_fx_low_fps);  // src/screen_fx.cpp: the looks' emulated film frame rate
 
 namespace rb2 {
@@ -155,6 +158,7 @@ uint32_t StepsAt60(uint32_t object) {
 }  // namespace
 
 
+REX_EXTERN(__imp__sub_825FE0C8);
 REX_EXTERN(__imp__sub_823F3C98);
 REX_EXTERN(__imp__sub_823F2E00);
 REX_EXTERN(__imp__sub_824FD970);
@@ -333,4 +337,61 @@ REX_HOOK_RAW(sub_824FD970) {
     ctx.r3.u32 = slot;
     __imp__sub_824FD970(ctx, base);
   }
+}
+
+namespace {
+
+// The song's clock at the start of a song. Until the audio plays, the game's clock runs on a timer (sub_82540488); from
+// then on on the audio's position (Game::Poll, sub_825E06F0). Both go through the game's own smoothing (sub_825FE0C8:
+// the mean step of the last 30 calls, held near the position given). Where the two clocks meet they differ by some
+// milliseconds: the output jumps after the position, and the jump, in the mean for 30 calls, makes the clock run fast
+// for as long. The notes on the highway move by this clock. Here the difference is made up at 3 % of the clock's speed
+// at most, from the calls before the start until it is gone; the rest of the song gets the game's own value.
+struct SongStart {
+  using Clock = std::chrono::steady_clock;
+  static constexpr double kFrom = -300.0, kUntil = 3000.0;  // song time, ms
+  static constexpr double kSlew = 0.03, kFar = 60.0;        // of a step; ms: a seek, not the start
+  double game = 0.0, shown = 0.0, step = 0.0;
+  bool known = false, active = false;
+  Clock::time_point called{};
+
+  double Next(double ms) {
+    const Clock::time_point now = Clock::now();
+    const double wall = std::chrono::duration<double, std::milli>(now - called).count();
+    called = now;
+    const double moved = ms - game;
+    game = ms;
+    if (!known || moved < 0.0 || wall > 100.0 || std::abs(ms - shown) > kFar) {
+      known = true;
+      active = false;
+      step = 0.0;
+      return shown = ms;
+    }
+    if (!active) {
+      if (ms >= kFrom && ms < 0.0 && step > 0.0) {
+        active = true;
+      } else {
+        if (ms < kFrom && moved > 0.0) step = step > 0.0 ? step + (moved - step) * 0.05 : moved;
+        return shown = ms;
+      }
+    }
+    // A frame that came late moves the clock by the frames it missed too.
+    const double frames = std::clamp(std::round(std::min(wall, moved) / step), 1.0, 8.0);
+    const double ahead = ms - (shown + step * frames);
+    shown += step * frames + std::clamp(ahead, -kSlew * step, kSlew * step);
+    if (ms > kUntil && std::abs(ms - shown) < 0.02) active = false;
+    return shown;
+  }
+};
+
+}  // namespace
+
+// The game's smoothing of the song's position: f1 the position in ms, returned smoothed.
+REX_HOOK_RAW(sub_825FE0C8) {
+  const double position = ctx.f1.f64;
+  __imp__sub_825FE0C8(ctx, base);
+  if (!REXCVAR_GET(rb2_smooth_song_start)) return;
+  static SongStart start;
+  const double game = ctx.f1.f64;
+  ctx.f1.f64 = double(float(start.Next(game)));
 }
