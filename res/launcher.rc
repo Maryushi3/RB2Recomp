@@ -28,9 +28,9 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Rock Band 2 Launcher - options for RB2Recomp"
+      VALUE "FileDescription", "Rock Band 2 Launcher - options for RB2Recomp Deluxe"
       VALUE "FileVersion", RECOMP_LAUNCHER_VERSION_STR
-      VALUE "ProductName", "RB2Recomp"
+      VALUE "ProductName", "RB2Recomp Deluxe"
       VALUE "ProductVersion", RECOMP_VERSION_STR
       VALUE "OriginalFilename", "Rock Band 2 Launcher.exe"
       VALUE "LegalCopyright", "RB2Recomp code: MIT License."

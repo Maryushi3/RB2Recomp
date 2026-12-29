@@ -78,5 +78,6 @@ Components used only for tests or other platforms (Catch2, MoltenVK) are not par
 
 FFmpeg and libmspack are statically linked into `rexruntime.dll`. As required by the LGPL, the complete
 source code needed to rebuild that library is available: this repository and the ReXGlue SDK submodule at the
-pinned commit of its public `recomp` branch (https://github.com/ElGuslml/rexglue-sdk). You can modify those
+pinned commit of its public branch `rb2-deluxe` (https://github.com/Maryushi3/rexglue-sdk, a fork of
+https://github.com/ElGuslml/rexglue-sdk). You can modify those
 components and rebuild `rexruntime.dll` with the instructions in `README.md`.

@@ -6,7 +6,7 @@ other branches are as in the original.
 **It runs a different game executable.** This branch is built from [Rock Band 2
 Deluxe](https://github.com/hmxmilohax/rock-band-2-deluxe)'s `default.xex`, not the disc's, and does not work with the
 disc's own. No game files are included, here or in the original: you need your own copy of the game, and Deluxe's files
-over it ([docs/deluxe.md](docs/deluxe.md)). There are no releases of this branch to download.
+over it ([docs/deluxe.md](docs/deluxe.md)). To play, see the [releases](https://github.com/Maryushi3/RB2Recomp/releases).
 
 ## Rock Band 2 Deluxe
 
@@ -14,7 +14,9 @@ over it ([docs/deluxe.md](docs/deluxe.md)). There are no releases of this branch
   Network songs are unlocked without changing their packages.
 - Deluxe's options are kept after closing the game.
 - USB microphones work with the title update's newer microphone library.
-- Left out: the original's strum limit and song key changes. The launcher does not look for updates.
+- The launcher's first run installs Deluxe too: it asks for your ISO, then for Deluxe's zip. It looks for updates in this
+  fork's releases, and saves stay in the game's folder.
+- Left out: the original's strum limit and song key changes.
 
 ## New
 

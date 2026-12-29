@@ -70,6 +70,14 @@ inline constexpr uint32_t kExecutableCrc32 = 0x5EE01758;
 inline constexpr const char* kRegion = "USA";
 // The game's files on that disc (13 files): the space the first run asks for before an ISO is chosen.
 inline constexpr uint64_t kInstalledBytes = 4918147286;
+// Rock Band 2 Deluxe, whose executable this build comes from (docs/deluxe.md): its zip, asked for after the ISO.
+inline constexpr AddOn kAddOn{
+    .name = "Rock Band 2 Deluxe",
+    .step = "Deluxe",
+    .page = "https://github.com/hmxmilohax/rock-band-2-deluxe/releases/tag/nightly",
+    .executable_crc32 = 0x0197CA5E,
+    .bytes = 420449690,
+};
 // The game's frame: the Xenos path's scales and NativeXRenderer's internal resolutions are multiples of it.
 inline constexpr int kFrameWidth = GAME_FRAME_WIDTH;
 inline constexpr int kFrameHeight = GAME_FRAME_HEIGHT;
@@ -80,10 +88,10 @@ inline constexpr int kFrameHeight = GAME_FRAME_HEIGHT;
 // does not look for updates (a private repository), and its Updates page only shows the version. Once the repository
 // is public: "https://api.github.com/repos/<user>/RB2Recomp/releases?per_page=20" and
 // "https://github.com/<user>/RB2Recomp/releases".
-// Rock Band 2 Deluxe's build: none. Those releases are of the disc's game: an update would put that executable in place
-// of this one (docs/deluxe.md).
-inline constexpr const char* kReleasesApi = "";
-inline constexpr const char* kReleasesPage = "https://github.com/ElGuslml/RB2Recomp/releases";
+// This fork's own: the original's releases are of the disc's game, and an update from them would put that executable in
+// place of this one (docs/deluxe.md).
+inline constexpr const char* kReleasesApi = "https://api.github.com/repos/Maryushi3/RB2Recomp/releases?per_page=20";
+inline constexpr const char* kReleasesPage = "https://github.com/Maryushi3/RB2Recomp/releases";
 
 // --- The game's own options (a cvar each; empty: the game has no such option, and the launcher no row) ---
 

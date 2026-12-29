@@ -6,7 +6,8 @@
 
 > [!NOTE]
 > This branch is a fork for **Rock Band 2 Deluxe**, with pro drums and other changes: see [what is different](FORK.md).
-> The downloads and links below are the original project's.
+> **[Download it here](https://github.com/Maryushi3/RB2Recomp/releases)**, not with the links below: those are the
+> original project's. You also need Deluxe's `RB2DX-Xbox.zip`; the launcher asks for it after your ISO.
 
 <p align="center">
   <a href="https://discord.gg/XQtM5TmNs8"><img alt="Discord: join the server" src="https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>

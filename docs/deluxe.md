@@ -36,8 +36,15 @@ singing.
 
 ## The launcher
 
-It does not look for updates (`kReleasesApi` is empty): this project's releases are of the disc's game, and an update
-would put that executable in place of this one.
+Its first run asks for the disc's ISO, then for Deluxe's `RB2DX-Xbox.zip`, checks that the zip has the executable this
+build comes from (CRC32 `0197CA5E`) and extracts it over the disc's files. A folder that has the disc's files already is
+asked for the zip only (`game::kAddOn`, `recomp_launcher/install.cpp`).
+
+It looks for updates in this fork's releases (`kReleasesApi`): the original's are of the disc's game, and an update from
+them would put that executable in place of this one.
+
+`deluxe/package.py` makes the release's zip. With the folder `userdata/store` in it the profiles and saves stay inside the
+game's folder, apart from the original's.
 
 ## Songs
 
