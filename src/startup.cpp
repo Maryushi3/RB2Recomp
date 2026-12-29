@@ -89,10 +89,11 @@ anisotropic_override = 5
 # from the game's frame to Windows' mix, a Focusrite Scarlett; local_docs/20, docs/audio-latency.md). 8 = the SDK's.
 audio_maxqframes = 4
 # Rock Band 2 Launcher's "Low latency audio" (audio_wasapi_exclusive, off by default) takes the output device in
-# exclusive mode, past Windows' audio engine: 10 ms kept in the device's buffer and 2 of the game's frames queued, about
-# 21 ms from the game's frame to the driver playing it (no gap in a song). Without it these do nothing.
-audio_wasapi_exclusive_buffer_ms = 10
-audio_wasapi_exclusive_queue = 2
+# exclusive mode, past Windows' audio engine: 4 ms kept in the device's buffer, a millisecond more after each gap
+# up to 10, and 1 of the game's frames queued: 8 ms from the game's frame to the driver playing it (no gap in a song). Without it these do nothing.
+audio_wasapi_exclusive_buffer_ms = 4
+audio_wasapi_exclusive_buffer_max_ms = 10
+audio_wasapi_exclusive_queue = 1
 # Copy each render-to-texture result (resolve) back into the game's memory as soon as it is done.
 # The game draws the characters' faces into textures on the GPU and reads them back on the CPU:
 # without it they came out as a mosaic of other data (docs/character-faces.md). About 0.1 core more
