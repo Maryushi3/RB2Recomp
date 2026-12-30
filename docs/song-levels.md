@@ -5,7 +5,7 @@ four levels; one without notes is an empty track, 0 points and gold stars.
 
 **Now**, with `rb2_missing_levels` (on):
 
-- **The song list:** the heading "Difficulty" below the album's cover says "Expert only", "Hard, expert", "No easy" or,
+- **The song list:** the heading "Difficulty" below the album's cover says "Expert only", "Hard, expert", "Easy, expert", "No easy" or,
   for other cases, "Some levels". It counts a level as missing if the guitar, the bass or the drums lack it.
 - **The difficulty screen:** the levels the player's instrument lacks are grey and passed over. If the player's last
   level is one of them, the next above that has notes is chosen, and stays chosen for the next song.
@@ -23,4 +23,5 @@ highlighted. Which package has which song is found when the song list first open
 
 - **Setlists:** the scripts cannot tell a setlist's songs, so all four levels stay open for one.
 - Head to head modes have the same change, not tried with two players.
-- Packages extracted to folders are not looked at.
+- Packages that are folders (extracted, or [imported](song-import.md)) are read as they are; one of Rock Band 3 is not
+  translated.

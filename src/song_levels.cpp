@@ -17,6 +17,7 @@
 
 #include <rex/cvar.h>
 #include <rex/filesystem/device.h>
+#include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/devices/stfs_container_device.h>
 #include <rex/filesystem/entry.h>
 #include <rex/filesystem/file.h>
@@ -130,6 +131,11 @@ std::vector<uint8_t> ReadAll(rex::filesystem::Entry* entry) {
 
 // The package as the game sees it: Rock Band 3's translated (rb3_songs.cpp).
 std::unique_ptr<rex::filesystem::Device> OpenPackage(const std::filesystem::path& path) {
+  if (std::error_code ec; std::filesystem::is_directory(path, ec)) {
+    auto folder = std::make_unique<rex::filesystem::HostPathDevice>("\\Device\\Rb2Levels", path, true);
+    if (!folder->Initialize()) return nullptr;
+    return folder;
+  }
   auto package = std::make_unique<rex::filesystem::StfsContainerDevice>("\\Device\\Rb2Levels", path);
   if (!package->Initialize()) return nullptr;
   const auto& wrapper = REX_KERNEL_STATE()->content_manager()->package_wrapper();
@@ -165,10 +171,19 @@ Index FindSongs(const std::vector<std::filesystem::path>& packages) {
   return index;
 }
 
+// Folders first, as the game lists them.
+std::vector<std::filesystem::path> Packages() {
+  auto* content = REX_KERNEL_STATE()->content_manager();
+  std::vector<std::filesystem::path> packages = content->ContentPackageFolders();
+  const std::vector<std::filesystem::path> files = content->ContentPackageFiles();
+  packages.insert(packages.end(), files.begin(), files.end());
+  return packages;
+}
+
 // Started by the first question: the game knows its packages only after its first screens.
 std::shared_future<Index> Songs() {
   static const std::shared_future<Index> index =
-      std::async(std::launch::async, FindSongs, REX_KERNEL_STATE()->content_manager()->ContentPackageFiles()).share();
+      std::async(std::launch::async, FindSongs, Packages()).share();
   return index;
 }
 
@@ -258,7 +273,7 @@ int Patch(PPCContext& ctx, uint8_t* base, uint32_t array, std::set<uint32_t>& se
                  " {{song_offer_provider get_song_offer $offer_ix} short_name} \"/any\"}} 0})"
                  " {unless $rb2_levels_token {set $rb2_levels_token {difficulty.lbl get text_token}}}"
                  " {if_else $rb2_lacks {difficulty.lbl set_localized {switch $rb2_lacks"
-                 " (1 \"No easy\") (3 \"Hard, expert\") (7 \"Expert only\") \"Some levels\"}}"
+                 " (1 \"No easy\") (3 \"Hard, expert\") (6 \"Easy, expert\") (7 \"Expert only\") \"Some levels\"}}"
                  " {difficulty.lbl set text_token $rb2_levels_token}}}}}");
   }
   if (Name(base, array) == "type" && Child(base, array, "is_guitar_slot") && Child(base, array, "current_option")) {

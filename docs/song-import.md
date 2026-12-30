@@ -34,7 +34,6 @@ those left out of the package.
 - Open notes within a chord lose the open note: the game cannot judge both.
 - Drum hits, and notes of a chord, a few ticks apart (1/48 of a beat) are one.
 - `delay` and `Offset` move the notes (positive: later), by the tempo of the first bar.
-- Levels without notes are not marked "Expert only" yet: `src/song_levels.cpp` reads package files, not folders.
 
 ## In the game
 
