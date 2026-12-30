@@ -16,6 +16,21 @@
 //   shows. A sustain is two tails in the bar's orange, along the highway's edges, where no lane's tail goes;
 // - the hit: the highway bounces, by the effect the game has for the drums' kick (kick_drummer.trig: every instrument's
 //   highway has one), or, with rb2_open_note_smashers, all five smashers show a hit.
+//
+// Tap notes (docs/tap-notes.md) share the parser's and the look's hooks. In the chart: note 104 of PART GUITAR and
+// PART BASS over them, as Clone Hero writes them. A tap is a HOPO with a mark of its own:
+// - it can be hammered whatever came before it, a missed note or an overstrum too (sub_8269BBF0), and a wrong fret does
+//   not lock it;
+// - its two ends are purple instead of silver: a second widget over the note, the drums' green gem (blue for the open
+//   note's bar), which a guitar's highway never shows, with a shape and a material made here.
+//
+// Chords whose notes have lengths of their own (docs/held-chords.md) share them too. A GameGem has one length for all its
+// lanes, and the parser takes the first note's that ends. In a track with the text event [NOTE_LENGTHS]:
+// - the ends of a chord's notes wait for the last one, so that the gem has the longest length; each lane's is kept here;
+// - a sustain shorter than a third of a beat is one too, so that a held note goes on from chord to chord;
+// - each lane's tail has its own length (sub_82A20D80), and its own points (sub_826268A8);
+// - only the frets of the longest notes keep the sustain (sub_8269C1D8 by way of RB2SustainReleaseHook), and pressing the
+//   next chord's frets does not end it (sub_8268B000).
 
 #include "open_notes.h"
 
@@ -29,17 +44,28 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
+#include <iterator>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 REXCVAR_DEFINE_BOOL(rb2_open_notes, true, "RB2",
                     "Open notes in the charts of guitar and bass ([ENHANCED_OPENS]), strummed with no fret held; false = "
                     "those notes are not read, as on the console");
+REXCVAR_DEFINE_BOOL(rb2_tap_notes, true, "RB2",
+                    "Tap notes in the charts of guitar and bass (note 104): no strum needed even after a miss, with purple "
+                    "ends; false = those notes are not read, as on the console");
+REXCVAR_DEFINE_BOOL(rb2_note_lengths, true, "RB2",
+                    "Chords of guitar and bass whose notes have lengths of their own, where the chart says so "
+                    "([NOTE_LENGTHS]); false = one length for a chord, the shortest, as on the console");
 REXCVAR_DEFINE_BOOL(rb2_open_note_smashers, false, "RB2",
                     "Hitting an open note shows a hit on all five frets; false = the highway bounces, as on the drums' kick");
 
@@ -49,8 +75,11 @@ constexpr uint32_t kGemSize = 16;     // GameGem: +0 the time, +4 the tick, +12 
 constexpr uint32_t kGemMask = 12;
 constexpr uint32_t kGemFlags = 13;
 constexpr uint32_t kGemMark = 15;
-constexpr uint8_t kGemHopo = 0x80;
-constexpr uint8_t kOpenMark = 0xA5;
+constexpr uint32_t kGemTick = 4, kGemTicks = 10;  // +10: 16 bits, its length
+constexpr uint8_t kGemHopo = 0x80, kGemShort = 0x40;  // kGemShort: without a sustain
+constexpr uint8_t kMarks = 0xA0;                      // +15 when marked: kMarks and which
+constexpr uint8_t kMarkOpen = 1, kMarkTap = 2, kMarkLengths = 4, kMarkUneven = 8;  // 4: of a track with [NOTE_LENGTHS]
+constexpr uint32_t kTapNote = 104;
 constexpr uint32_t kOpenBit = 0x20;   // an open note's lane while two notes are compared
 constexpr uint32_t kInfoMask = 4, kInfoTick = 16;  // MultiGemInfo
 constexpr uint32_t kWatcherGems = 12, kWatcherFirstPlayable = 32, kWatcherActive = 36, kWatcherEnabled = 53;
@@ -60,6 +89,10 @@ constexpr uint32_t kDirSlots = 596;   // TrackDir: the lanes' places, 8 bytes ea
 constexpr uint32_t kMiddle = 2, kLastLane = 4, kOrange = 4;
 constexpr float kEdgeOffset = 0.42f;  // from the outer lanes' middle, in lanes
 constexpr uint32_t kRepLanes = 49;    // GemRep: the mask of its lanes, a tail each
+constexpr uint32_t kRepFrom = 32, kRepTo = 36, kRepTails = 52;  // its time and its end (ms), its tails
+constexpr uint32_t kScoring = 0x82B5B69C;
+constexpr int32_t kNoSustain = 60;    // a note this long (480 a beat) has no sustain
+constexpr int kLanes = 5;
 constexpr uint32_t kTailMesh = 4, kMeshX = 128;
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
@@ -102,9 +135,22 @@ bool On() {
   return on;
 }
 
-bool Open(const uint8_t* base, uint32_t gem) {
-  return gem != 0 && base[gem + kGemMark] == kOpenMark && base[gem + kGemMask] == 1;
+bool TapsOn() {
+  static const bool on = REXCVAR_GET(rb2_tap_notes);
+  return on;
 }
+
+bool LengthsOn() {
+  static const bool on = REXCVAR_GET(rb2_note_lengths);
+  return on;
+}
+
+bool Marked(const uint8_t* base, uint32_t gem, uint8_t mark) {
+  return gem != 0 && (base[gem + kGemMark] & 0xF0) == kMarks && (base[gem + kGemMark] & mark);
+}
+
+bool Open(const uint8_t* base, uint32_t gem) { return Marked(base, gem, kMarkOpen) && base[gem + kGemMask] == 1; }
+bool Tap(const uint8_t* base, uint32_t gem) { return Marked(base, gem, kMarkTap); }
 
 uint32_t GemAddress(const uint8_t* base, uint32_t watcher, int32_t gem) {
   return Load32(base, Load32(base, watcher + kWatcherGems) + 8) + kGemSize * uint32_t(gem);
@@ -116,11 +162,23 @@ struct Track {
   bool strings = false;  // PART GUITAR or PART BASS
   bool opens = false;    // it has said [ENHANCED_OPENS]
   std::array<std::set<int32_t>, 4> open, green;  // by difficulty, the ticks where one starts
-  int count = 0;
+  std::map<int32_t, int32_t> taps;  // where they start and end
+  bool lengths = false;  // it has said [NOTE_LENGTHS]
+  bool bass = false;
+  struct Lane {
+    int32_t start = -1, end = -1;  // of the note that is on, or whose chord's others are
+  };
+  std::array<std::array<Lane, kLanes>, 4> lanes;  // by difficulty
+  int count = 0, tap_count = 0, uneven_count = 0;
+
+  bool Tapped(int32_t tick) const {
+    auto at = taps.upper_bound(tick);
+    return at != taps.begin() && tick < std::prev(at)->second;
+  }
 };
 thread_local Track t_track;
 thread_local int t_difficulty = -1;  // of the note that ends
-thread_local bool t_open_info = false;
+thread_local bool t_open_info = false, t_tap_info = false;
 
 // The difficulty of an open note, -1 for any other.
 int OpenDifficulty(uint32_t note) { return note >= 59 && note <= 95 && note % 12 == 11 ? int(note - 59) / 12 : -1; }
@@ -132,11 +190,59 @@ bool Near(const std::set<int32_t>& ticks, int32_t tick) {
   return at != ticks.end() && *at <= tick + 10;
 }
 
+// The lengths of a chord's notes, in ticks, 0 for a lane it does not have.
+struct Lengths {
+  std::array<int32_t, kLanes> ticks{};
+  bool bass = false;
+
+  int32_t Longest() const { return *std::max_element(ticks.begin(), ticks.end()); }
+  // The lanes of the notes longer than `than`.
+  uint8_t Lanes(int32_t than) const {
+    uint8_t lanes = 0;
+    for (int lane = 0; lane < kLanes; ++lane) lanes |= uint8_t((ticks[size_t(lane)] > than) << lane);
+    return lanes;
+  }
+};
+thread_local const Lengths* t_lengths = nullptr;  // of the gem that is made
+
+// The song's uneven chords by what their gem says: its tick, lanes and length.
+using GemKey = std::tuple<uint32_t, uint8_t, uint16_t>;
+std::mutex g_lengths_mutex;
+std::map<GemKey, Lengths> g_lengths;
+
+GemKey KeyOf(const uint8_t* base, uint32_t gem) {
+  return {Load32(base, gem + kGemTick), base[gem + kGemMask], uint16_t(base[gem + kGemTicks] << 8 | base[gem + kGemTicks + 1])};
+}
+
+std::optional<Lengths> LengthsOf(const uint8_t* base, uint32_t gem) {
+  if (!Marked(base, gem, kMarkUneven)) return std::nullopt;
+  std::lock_guard lock(g_lengths_mutex);
+  const auto at = g_lengths.find(KeyOf(base, gem));
+  return at == g_lengths.end() ? std::nullopt : std::optional(at->second);
+}
+
+// Kept for a new gem; when another part has a chord there with the same lanes and end but other lengths, it is made a tick
+// shorter than that.
+void KeepLengths(uint8_t* base, uint32_t gem, const Lengths& lengths) {
+  std::lock_guard lock(g_lengths_mutex);
+  GemKey key = KeyOf(base, gem);
+  uint16_t& ticks = std::get<2>(key);
+  for (; ticks > kNoSustain; --ticks) {
+    const auto [at, added] = g_lengths.try_emplace(key, lengths);
+    if (added || at->second.ticks == lengths.ticks) break;
+  }
+  base[gem + kGemTicks] = uint8_t(ticks >> 8);
+  base[gem + kGemTicks + 1] = uint8_t(ticks);
+  base[gem + kGemMark] |= kMarkUneven;
+}
+
 // --- The look ---
 
 thread_local uint32_t t_hit_rep = 0;  // the GemRep of the gem whose hit is shown
 thread_local bool t_open_look = false;
+thread_local const char* t_tap_ends = nullptr;    // a tap's ends are placed: their widget
 thread_local bool t_open_tails = false;       // its tails are made
+thread_local uint8_t t_tail_lanes = 0;        // an uneven chord's lanes with a sustain, while its tails are made
 thread_local float t_edge[2] = {0.0f, 0.0f};  // where they go: the highway's left and right edge
 
 // While a call into the game's code runs.
@@ -178,6 +284,12 @@ REX_EXTERN(__imp__sub_822C6670);
 REX_EXTERN(__imp__sub_82A21318);
 REX_EXTERN(__imp__sub_82A208A8);
 REX_EXTERN(__imp__sub_82A0C278);
+REX_EXTERN(__imp__sub_8269BBF0);
+REX_EXTERN(__imp__sub_82A20D80);
+REX_EXTERN(__imp__sub_826268A8);
+REX_EXTERN(sub_82A238E0);  // a tail (r3) from f1 to f2 of its length
+REX_EXTERN(sub_822C2C40);  // milliseconds (f1) as a length on the highway (r3 the track's directory)
+REX_EXTERN(sub_82609230);  // a sustain's points (r3 the scoring, r4 the track's type, r5 the ticks)
 REX_EXTERN(sub_8264FFF0);  // DataArray::Execute (r3 the result's node, r4 the command)
 REX_EXTERN(sub_8268B648);  // the watcher's gem closest to a time (f1), the next one if that is played
 REX_EXTERN(sub_8269C4D0);  // GuitarTrackWatcherImpl::NonStrumSwing (r4 the fret, r5 whether a wrong one locks the gem)
@@ -246,6 +358,7 @@ std::string_view NameOf(const uint8_t* base, uint32_t mesh) {
 
 struct Vertex {
   float x, y, z, nx, ny, nz, u, v;
+  float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
 };
 struct Shape {
   std::vector<Vertex> vertices;
@@ -331,7 +444,7 @@ Shape HopoShape(const Picture& p) {
 void WriteVertex(uint8_t* base, uint32_t at, const Vertex& v) {
   std::memset(base + at, 0, kVertexSize);
   const std::pair<uint32_t, float> values[] = {{0, v.x},   {4, v.y},   {8, v.z},   {16, v.nx}, {20, v.ny}, {24, v.nz},
-                                               {32, 1.0f}, {36, 1.0f}, {40, 1.0f}, {44, 1.0f}, {48, v.u},  {52, v.v},
+                                               {32, v.r},  {36, v.g},  {40, v.b},  {44, v.a}, {48, v.u},  {52, v.v},
                                                {64, 1.0f}, {76, -1.0f}};
   for (const auto& [offset, value] : values) StoreFloat(base, at + offset, value);
   base[at + 59] = 1;  // the bones' indices, 0 to 3, as the vertices' constructor sets them
@@ -381,6 +494,65 @@ std::string_view BarFor(std::string_view look) {
   return hopo ? bar.hopo : bar.bar;
 }
 
+// The purple of a tap's ends: `shine` 0 the dark, 1 the bright.
+Vertex Purple(float x, float y, float z, float shine) {
+  const auto mix = [&](float dark, float bright) { return dark + (bright - dark) * shine; };
+  return {x, y, z, 0, 0, 1, 0, 0, mix(0.20f, 0.80f), mix(0.02f, 0.40f), mix(0.42f, 1.0f)};
+}
+
+// The outermost metal of a hammer-on note, a little larger than its own, which it covers: an arch along the highway, its
+// outer edge rounded, and the end's face. Lit from above, dark where it begins.
+Shape TapShape() {
+  constexpr struct {
+    float y, z, shine;
+  } kArch[] = {{-1.26f, -0.12f, 0.10f}, {-1.23f, 0.20f, 0.18f}, {-1.17f, 0.43f, 0.35f}, {-0.94f, 0.78f, 0.95f},
+               {-0.59f, 1.02f, 0.70f},  {-0.18f, 1.14f, 0.45f}, {0.23f, 1.14f, 0.38f},  {0.64f, 1.01f, 0.55f},
+               {0.96f, 0.76f, 0.30f},   {1.12f, 0.42f, 0.15f},  {1.21f, -0.02f, 0.05f}};
+  constexpr struct {
+    float x, size, light;
+  } kRings[] = {{1.41f, 1.0f, 0.3f}, {1.44f, 1.0f, 1.1f}, {1.60f, 0.95f, 1.0f}, {1.71f, 0.84f, 0.45f}, {1.72f, 0.0f, 0.2f}};
+  constexpr size_t kAcross = std::size(kArch);
+  constexpr float kFace = 0.3f;  // the height of the face's middle
+  Shape shape;
+  for (const float side : {-1.0f, 1.0f}) {
+    const auto first = uint16_t(shape.vertices.size());
+    for (const auto& ring : kRings) {
+      for (const auto& point : kArch) {
+        const float z = ring.size > 0 ? point.z * ring.size : kFace;
+        shape.vertices.push_back(Purple(side * ring.x, point.y * ring.size, z, point.shine * ring.light));
+      }
+    }
+    for (size_t ring = 0; ring + 1 < std::size(kRings); ++ring) {
+      for (size_t i = 0; i + 1 < kAcross; ++i) {
+        const auto a = uint16_t(first + ring * kAcross + i), b = uint16_t(a + 1), c = uint16_t(a + kAcross), d = uint16_t(c + 1);
+        const std::array<uint16_t, 6> faces = side > 0 ? std::array<uint16_t, 6>{a, c, d, a, d, b}
+                                                       : std::array<uint16_t, 6>{a, d, c, a, b, d};
+        shape.indices.insert(shape.indices.end(), faces.begin(), faces.end());
+      }
+    }
+  }
+  return shape;
+}
+
+// The metal ends of an open hammer-on's bar in purple, just above them; its edges stay silver.
+Shape OpenTapShape() {
+  const Shape bar = HopoShape(kPictures[0]);
+  constexpr size_t kEnds = 8;  // the last vertices are the ends', four each
+  Shape shape;
+  for (size_t i = 0; i < kEnds; i += 4) {
+    std::array<Vertex, 4> end;
+    for (size_t k = 0; k < end.size(); ++k) {
+      const Vertex& v = bar.vertices[bar.vertices.size() - kEnds + i + k];
+      end[k] = Purple(v.x, v.y, v.z + 0.06f, k % 2 == 0 ? 0.95f : 0.45f);
+    }
+    shape.Strip({{end[0], end[1]}, {end[2], end[3]}});
+  }
+  return shape;
+}
+
+constexpr const char* kTapEnds = "drum_green.wid";
+constexpr const char* kOpenTapEnds = "drum_blue.wid";
+
 double g_now = 0.0;  // the watchers' last poll (main thread)
 
 }  // namespace
@@ -389,11 +561,69 @@ namespace rb2 {
 
 bool OpenGem(const uint8_t* base, uint32_t gem) { return On() && Open(base, gem); }
 
+uint32_t SustainFrets(const uint8_t* base, uint32_t gem) {
+  if (OpenGem(base, gem)) return 0;
+  const std::optional<Lengths> lengths = LengthsOf(base, gem);
+  return lengths ? lengths->Lanes(lengths->Longest() - 1) : base[gem + kGemMask];
+}
+
+// $rb2_highway: a track's directory as the scripts' object, its virtual base (found as sub_82384768 does).
+bool SetHighway(PPCContext& ctx, uint8_t* base, uint32_t directory) {
+  static const uint32_t variable = scripts::Parse(ctx, base, "$rb2_highway");
+  if (variable == 0) return false;
+  const uint32_t node = Load32(base, Load32(base, variable));
+  Store32(base, node, directory + Load32(base, Load32(base, directory + 4) + 4) + 4);
+  Store32(base, node + 4, 4);
+  return true;
+}
+
+// The highway owns the ends' material, and takes it along after the song.
+void PrepareTapEnds(PPCContext& ctx, uint8_t* base, uint32_t directory, uint32_t group, uint32_t first) {
+  static const uint32_t script =
+      scripts::Parse(ctx, base,
+                     "{with $rb2_highway {set $rb2_tap_mat {new Mat rb2_tap.mat}} "
+                     "{$rb2_tap_mat set normal_map {$rb2_highway find prism_blue_norm.tex}} "
+                     "{$rb2_tap_mat set blend 1} {$rb2_tap_mat set z_mode 1} "
+                     "{$rb2_tap_mat set use_environ 0} {$rb2_tap_mat set prelit 1}}");
+  const uint32_t name = MakeSymbol(ctx, base, "rb2_tap.mat");
+  uint32_t material = Call(ctx, base, sub_82659340, directory, name);
+  if (material == 0 && script != 0 && SetHighway(ctx, base, directory)) {
+    Call(ctx, base, sub_8264FFF0, ctx.r1.u32 - 0x100, Load32(base, Load32(base, script)));
+    material = Call(ctx, base, sub_82659340, directory, name);
+  }
+  if (material == 0) {
+    REXLOG_WARN("[tap notes] no material for the ends");
+    return;
+  }
+  for (const char* ends : {kTapEnds, kOpenTapEnds}) {
+    const uint32_t symbol = MakeSymbol(ctx, base, ends);
+    if (const uint32_t object = Call(ctx, base, sub_82659340, directory, symbol)) {
+      Call(ctx, base, sub_82254930, group - kGroupObject, object, first);
+    }
+    const uint32_t widget = Call(ctx, base, sub_82384768, directory, symbol, 1);
+    if (widget == 0) continue;
+    bool shown = true;  // the first mesh has the shape, the others nothing
+    for (const uint32_t mesh : Meshes(base, widget)) {
+      Shape shape;
+      if (shown) {
+        shape = ends == kTapEnds ? TapShape() : OpenTapShape();
+        Call(ctx, base, sub_821FD920, mesh + kMeshMaterial, material);
+      } else {
+        shape.vertices.push_back({0, 0, 0, 0, 0, 1, 0, 0});
+        shape.indices = {0, 0, 0};
+      }
+      const uint32_t owner = Load32(base, mesh + kMeshOwner);
+      SetShape(ctx, base, owner ? owner : mesh, shape);
+      shown = false;
+    }
+  }
+}
+
 void NoteOpenNotesPoll(double now) { g_now = now; }
 
 void PrepareOpenNotes(PPCContext& ctx, uint8_t* base, uint32_t templates) {
   const uint32_t directory = Load32(base, templates), info = Load32(base, templates + 4);
-  if (!On() || directory == 0 || info == 0) return;
+  if ((!On() && !TapsOn()) || directory == 0 || info == 0) return;
   const std::string_view instrument = Text(base, Load32(base, info + 4));
   if (instrument != "guitar" && instrument != "bass") return;
   const auto object = [&](std::string_view name) {
@@ -404,6 +634,8 @@ void PrepareOpenNotes(PPCContext& ctx, uint8_t* base, uint32_t templates) {
     REXLOG_WARN("[open notes] the highway has no guitar_gems.grp");
     return;
   }
+  if (TapsOn()) PrepareTapEnds(ctx, base, directory, group, first);
+  if (!On()) return;
   for (const Bar& bar : kBars) {
     for (const char* name : {bar.bar, bar.hopo}) {
       if (const uint32_t widget = object(name)) Call(ctx, base, sub_82254930, group - kGroupObject, widget, first);
@@ -431,6 +663,18 @@ void PrepareOpenNotes(PPCContext& ctx, uint8_t* base, uint32_t templates) {
   }
 }
 
+void PlaceTapEnds(PPCContext& ctx, uint8_t* base) {
+  const uint32_t rep = ctx.r3.u32, templates = Load32(base, rep), info = templates ? Load32(base, templates + 4) : 0;
+  if (!TapsOn() || info == 0 || !Tap(base, Load32(base, rep + 4)) || Text(base, ctx.r4.u32).starts_with("miss")) return;
+  const PPCContext before = ctx;
+  const bool open = OpenRep(base, rep);
+  if (open) ctx.r5.u64 = kMiddle;
+  t_tap_ends = open ? kOpenTapEnds : kTapEnds;
+  __imp__sub_82A21318(ctx, base);
+  t_tap_ends = nullptr;
+  ctx = before;
+}
+
 bool PlaceOpenGem(PPCContext& ctx, uint8_t* base) {
   if (!OpenRep(base, ctx.r3.u32)) return false;
   Scope look(t_open_look, true);
@@ -440,6 +684,12 @@ bool PlaceOpenGem(PPCContext& ctx, uint8_t* base) {
 }
 
 bool OpenGemWidget(PPCContext& ctx, uint8_t* base) {
+  if (t_tap_ends) {
+    const uint32_t symbol = MakeSymbol(ctx, base, t_tap_ends);
+    Store32(base, ctx.r4.u32, symbol);
+    ctx.r3.u64 = 1;
+    return true;
+  }
   if (!t_open_look) return false;
   const uint32_t symbol = MakeSymbol(ctx, base, BarFor(Text(base, ctx.r6.u32)));
   Store32(base, ctx.r4.u32, symbol);
@@ -449,14 +699,11 @@ bool OpenGemWidget(PPCContext& ctx, uint8_t* base) {
 
 // The highway bounces: the drums' effect for a kick, in the track's own directory.
 bool Bounce(PPCContext& ctx, uint8_t* base) {
-  static const uint32_t variable = scripts::Parse(ctx, base, "$rb2_highway");
   static const uint32_t script = scripts::Parse(ctx, base, "{{$rb2_highway find kick_drummer.trig} trigger}");
   const uint32_t templates = t_hit_rep ? Load32(base, t_hit_rep) : 0, directory = templates ? Load32(base, templates) : 0;
-  if (variable == 0 || script == 0 || directory == 0) return false;
+  if (script == 0 || directory == 0) return false;
   if (Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, "kick_drummer.trig")) == 0) return false;
-  const uint32_t node = Load32(base, Load32(base, variable));
-  Store32(base, node, directory + Load32(base, Load32(base, directory + 4) + 4) + 4);  // as sub_82A23338 does
-  Store32(base, node + 4, 4);
+  if (!SetHighway(ctx, base, directory)) return false;
   Call(ctx, base, sub_8264FFF0, ctx.r1.u32 - 0x100, Load32(base, Load32(base, script)));
   return true;
 }
@@ -486,12 +733,23 @@ REX_HOOK_RAW(sub_82A0C278) {
 
 // SongParser: a text event (r4 the tick, r5 the text, r6 its type: 3 = the track's name).
 REX_HOOK_RAW(sub_82682220) {
-  if (On()) {
+  if (On() || TapsOn() || LengthsOn()) {
     std::string_view text = Text(base, ctx.r5.u32);
     if (ctx.r6.u8 == 3) {
       if (t_track.count) REXLOG_INFO("[open notes] {} read", t_track.count);
+      if (t_track.tap_count) REXLOG_INFO("[tap notes] {} read", t_track.tap_count);
+      if (t_track.uneven_count) REXLOG_INFO("[note lengths] {} uneven chords read", t_track.uneven_count);
       t_track = {};
-      t_track.strings = text == "PART GUITAR" || text == "PART BASS";
+      t_track.bass = text == "PART BASS";
+      t_track.strings = text == "PART GUITAR" || t_track.bass;
+      if (t_track.strings) {
+        std::lock_guard lock(g_lengths_mutex);
+        std::erase_if(g_lengths, [](const auto& entry) { return entry.second.bass == t_track.bass; });
+      }
+    } else if (text == "[NOTE_LENGTHS]") {
+      t_track.lengths = t_track.strings && LengthsOn();
+      return;
+    } else if (!On()) {
     } else if (text == "[ENHANCED_OPENS]" || text == "ENHANCED_OPENS") {
       t_track.opens = t_track.strings;
       return;
@@ -500,8 +758,18 @@ REX_HOOK_RAW(sub_82682220) {
   __imp__sub_82682220(ctx, base);
 }
 
+// The lane of a note (an open one's is green's), in a track whose notes have lengths of their own.
+Track::Lane* LaneOf(uint32_t note) {
+  if (!t_track.lengths || note < 60 || note >= 108 || note % 12 >= kLanes) return nullptr;
+  return &t_track.lanes[(note - 60) / 12][note % 12];
+}
+
 // SongParser: a note starts (r4 the tick, r5 the note).
 REX_HOOK_RAW(sub_82681A98) {
+  if (t_track.strings && TapsOn() && ctx.r5.u8 == kTapNote) {
+    t_track.taps[ctx.r4.s32] = INT32_MAX;
+    return;
+  }
   if (t_track.opens) {
     const uint32_t note = ctx.r5.u8;
     if (const int difficulty = OpenDifficulty(note); difficulty >= 0) {
@@ -511,18 +779,39 @@ REX_HOOK_RAW(sub_82681A98) {
       t_track.green[size_t(green)].insert(ctx.r4.s32);
     }
   }
+  if (Track::Lane* lane = LaneOf(ctx.r5.u8)) *lane = {ctx.r4.s32, -1};
   __imp__sub_82681A98(ctx, base);
 }
 
 // SongParser: a note ends, and its gem (a chord's with its first note) is made.
 REX_HOOK_RAW(sub_82682180) {
   t_difficulty = -1;
-  if (t_track.opens) {
+  if (t_track.strings && TapsOn() && ctx.r5.u8 == kTapNote) {
+    if (!t_track.taps.empty()) t_track.taps.rbegin()->second = ctx.r4.s32;
+    return;
+  }
+  if (t_track.opens || t_track.lengths || !t_track.taps.empty()) {
     uint32_t note = ctx.r5.u8;
-    if (OpenDifficulty(note) >= 0) ctx.r5.u64 = ++note;
+    if (t_track.opens && OpenDifficulty(note) >= 0) ctx.r5.u64 = ++note;
     if (note >= 60 && note < 108) t_difficulty = int(note - 60) / 12;
   }
+  Lengths lengths;
+  if (Track::Lane* lane = LaneOf(ctx.r5.u8); lane && lane->start >= 0) {
+    auto& lanes = t_track.lanes[size_t(t_difficulty)];
+    lane->end = ctx.r4.s32;
+    if (std::any_of(lanes.begin(), lanes.end(), [](const Track::Lane& l) { return l.start >= 0 && l.end < 0; })) {
+      t_difficulty = -1;
+      return;  // the chord's gem is made as its last note ends
+    }
+    for (size_t i = 0; i < lanes.size(); ++i) {
+      if (lanes[i].start >= 0) lengths.ticks[i] = lanes[i].end - lanes[i].start;
+    }
+    lengths.bass = t_track.bass;
+    lanes = {};
+    t_lengths = &lengths;
+  }
   __imp__sub_82682180(ctx, base);
+  t_lengths = nullptr;
   t_difficulty = -1;
 }
 
@@ -542,7 +831,9 @@ REX_HOOK_RAW(sub_82675CE8) {
       }
     }
   }
-  Scope scope(t_open_info, open);
+  const bool tap = t_difficulty >= 0 && t_track.Tapped(int32_t(Load32(base, ctx.r4.u32 + kInfoTick)));
+  t_track.tap_count += tap;
+  Scope scope(t_open_info, open), tapped(t_tap_info, tap);
   __imp__sub_82675CE8(ctx, base);
 }
 
@@ -550,7 +841,15 @@ REX_HOOK_RAW(sub_82675CE8) {
 REX_HOOK_RAW(sub_8267B140) {
   const uint32_t gem = ctx.r3.u32;
   __imp__sub_8267B140(ctx, base);
-  base[gem + kGemMark] = t_open_info ? kOpenMark : 0;
+  const uint8_t marks = uint8_t((t_open_info ? kMarkOpen : 0) | (t_tap_info ? kMarkTap : 0) | (t_lengths ? kMarkLengths : 0));
+  base[gem + kGemMark] = marks ? kMarks | marks : 0;
+  if (t_tap_info) base[gem + kGemFlags] |= kGemHopo;
+  if (!t_lengths || t_lengths->Longest() <= kNoSustain) return;
+  base[gem + kGemFlags] &= uint8_t(~kGemShort);
+  if (t_lengths->Lanes(0) == base[gem + kGemMask] && t_lengths->Lanes(t_lengths->Longest() - 1) != base[gem + kGemMask]) {
+    KeepLengths(base, gem, *t_lengths);
+    ++t_track.uneven_count;
+  }
 }
 
 // IsHopo: r3 the list so far, r4 the next note.
@@ -609,17 +908,41 @@ void RB2OpenHammerHook(PPCRegister& r11, PPCRegister& r27, PPCRegister& r31) {
   }
 }
 
-// 0x8269C498 (a wrong fret locks the HOPO): true for an open note, whose frets are still to be let go.
+// 0x8269C498 (a wrong fret locks the HOPO): true for an open note, whose frets are still to be let go, and for a tap.
 bool RB2OpenLockHook(PPCRegister& r27) {
   const uint8_t* base = GuestBase();
-  return base && rb2::OpenGem(base, r27.u32);
+  return base && (rb2::OpenGem(base, r27.u32) || Tap(base, r27.u32));
 }
 
-// The held note that a fret pressed (r4) ends, or -1: never an open one.
+// Whether a gem (r4) can be hammered now: a HOPO right after a gem that was hit, with no overstrum since. A tap always.
+REX_HOOK_RAW(sub_8269BBF0) {
+  if (Tap(base, GemAddress(base, ctx.r3.u32, ctx.r4.s32))) {
+    ctx.r3.u64 = 1;
+    return;
+  }
+  __imp__sub_8269BBF0(ctx, base);
+}
+
+// Whether the note after a held one (`gem`) starts where that ends and keeps its frets.
+bool GoesOn(const uint8_t* base, uint32_t watcher, int32_t gem) {
+  const uint32_t at = GemAddress(base, watcher, gem), next = at + kGemSize;
+  if (next >= Load32(base, Load32(base, watcher + kWatcherGems) + 12)) return false;
+  const auto [tick, lanes, ticks] = KeyOf(base, at);
+  const uint32_t frets = rb2::SustainFrets(base, at);
+  return (frets & ~base[next + kGemMask]) == 0 && Load32(base, next + kGemTick) <= tick + ticks + 10;
+}
+
+// The held note that a fret pressed (r4) ends, or -1: never an open one; and where notes have lengths of their own, not by
+// another fret than the longest ones' when they are not all of the chord, or when the next chord holds them on.
 REX_HOOK_RAW(sub_8268B000) {
-  const uint32_t watcher = ctx.r3.u32;
+  const uint32_t watcher = ctx.r3.u32, fret = 1u << (ctx.r4.u32 & 31);
   __imp__sub_8268B000(ctx, base);
-  if (ctx.r3.s32 >= 0 && rb2::OpenGem(base, GemAddress(base, watcher, ctx.r3.s32))) ctx.r3.s64 = -1;
+  const int32_t held = ctx.r3.s32;
+  if (held < 0) return;
+  const uint32_t gem = GemAddress(base, watcher, held);
+  if (rb2::OpenGem(base, gem)) ctx.r3.s64 = -1;
+  if (!Marked(base, gem, kMarkLengths) || (rb2::SustainFrets(base, gem) & fret)) return;
+  if (Marked(base, gem, kMarkUneven) || GoesOn(base, watcher, held)) ctx.r3.s64 = -1;
 }
 
 // FretButtonUp: with the last fret let go, an open HOPO in the window is pulled off.
@@ -666,6 +989,50 @@ REX_HOOK_RAW(sub_82A21500) {
   Scope look(t_open_look, OpenRep(base, rep));
   __imp__sub_82A21500(ctx, base);
   if (t_open_look && t_open_tails) base[rep + kRepLanes] = 1 | 1 << kLastLane;
+  if (t_tail_lanes) base[rep + kRepLanes] = t_tail_lanes;
+}
+
+// GemRep: its tails (r3 the gem) from f1 to f2, lengths on the highway from its head: each to its own end.
+REX_HOOK_RAW(sub_82A20D80) {
+  const uint32_t rep = ctx.r3.u32;
+  const std::optional<Lengths> lengths = LengthsOf(base, Load32(base, rep + 4));
+  if (!lengths) {
+    __imp__sub_82A20D80(ctx, base);
+    return;
+  }
+  const PPCContext before = ctx;
+  const float whole = LoadFloat(base, rep + kRepTo) - LoadFloat(base, rep + kRepFrom);
+  uint32_t tail = Load32(base, rep + kRepTails);
+  const uint32_t end = Load32(base, rep + kRepTails + 4);
+  const uint8_t lanes = lengths->Lanes(kNoSustain);
+  ctx.r1.u64 = before.r1.u32 - 0x100;
+  Store32(base, ctx.r1.u32, before.r1.u32);
+  for (int lane = 0; lane < kLanes && tail < end; ++lane) {
+    if (!(lanes & 1 << lane)) continue;
+    ctx.r3.u64 = Load32(base, Load32(base, rep));
+    ctx.f1.f64 = whole * float(lengths->ticks[size_t(lane)]) / float(lengths->Longest());
+    sub_822C2C40(ctx, base);
+    const double to = std::min(before.f2.f64, ctx.f1.f64);
+    ctx.r3.u64 = Load32(base, tail);
+    ctx.f1.f64 = std::min(before.f1.f64, to);
+    ctx.f2.f64 = to;
+    sub_82A238E0(ctx, base);
+    tail += 4;
+  }
+  ctx = before;
+}
+
+// A sustain's points (+16 of r3, for all its notes; r4 the track's type, r6 the gem): each note's by its own length.
+REX_HOOK_RAW(sub_826268A8) {
+  const uint32_t type = ctx.r4.u32, gem = ctx.r6.u32;
+  __imp__sub_826268A8(ctx, base);
+  const std::optional<Lengths> lengths = LengthsOf(base, gem);
+  if (!lengths) return;
+  uint32_t points = 0;
+  for (const int32_t ticks : lengths->ticks) {
+    if (ticks > kNoSustain) points += Call(ctx, base, sub_82609230, Load32(base, kScoring), type, uint32_t(ticks));
+  }
+  Store32(base, ctx.r3.u32 + 16, points);
 }
 
 // A tail (r3) moved to its lane's place (f1): an open note's stay at their edges.
@@ -688,7 +1055,12 @@ REX_HOOK_RAW(sub_82A24628) {
 REX_HOOK_RAW(sub_82A218E0) {
   const uint32_t rep = ctx.r3.u32;
   const bool open = OpenRep(base, rep);
+  const uint32_t gem = Load32(base, rep + 4);
+  const std::optional<Lengths> lengths = LengthsOf(base, gem);
   Scope look(t_open_look, open), tails(t_open_tails, open);
+  t_tail_lanes = lengths ? lengths->Lanes(kNoSustain) : 0;
   __imp__sub_82A218E0(ctx, base);
+  t_tail_lanes = 0;
   if (open) base[rep + kRepLanes] = 1;
+  if (lengths) base[rep + kRepLanes] = base[gem + kGemMask];
 }

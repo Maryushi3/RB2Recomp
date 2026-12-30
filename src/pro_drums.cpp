@@ -650,6 +650,7 @@ REX_HOOK_RAW(sub_82A0D0B8) {
 
 // GemRep: a gem's widget placed: r3 the gem (+0 its templates, +4 the GameGem, +47 a HOPO), r4 the look, r5 the lane.
 REX_HOOK_RAW(sub_82A21318) {
+  rb2::PlaceTapEnds(ctx, base);
   if (rb2::PlaceOpenGem(ctx, base)) return;
   const uint32_t rep = ctx.r3.u32, templates = Load32(base, rep), gem = Load32(base, rep + 4);
   bool cymbal = false;

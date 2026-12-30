@@ -36,9 +36,10 @@ struct Notes {
   double first_ms = 0, last_ms = 0, end_ms = 0;
   int open_in_chord = 0;    // open notes left out of a chord
   int double_kicks = 0;     // of a second pedal: left out
-  int taps = 0;             // on Expert, as are the next two
-  int cut_short = 0;        // notes held on while others start: they end there
-  int uneven_chords = 0;    // chords of notes of different lengths: all have the longest
+  int taps = 0;             // on Expert, as are the next three
+  int cut_short = 0;        // notes held on over or as an open note, which has no chords: they end there
+  int held_over = 0;        // chords made of a note and the ones still held as it starts
+  int uneven_chords = 0;    // chords of notes of different lengths, without those
   double tempo = 120;       // beats a minute, on average
   bool pro_drums = false;
   bool guitar_is_keys = false;

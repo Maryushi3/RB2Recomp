@@ -20,6 +20,7 @@ namespace {
 
 constexpr uint32_t kDivision = 480;
 constexpr int kExpert = 3;
+constexpr uint8_t kTapNote = 104;  // Clone Hero's mark for taps, read by src/open_notes.cpp
 constexpr uint32_t kShort = 60;  // a note without a sustain, in ticks
 
 std::string Lower(std::string_view s) {
@@ -103,8 +104,10 @@ bool In(const std::vector<Range>& ranges, uint32_t tick) {
   return std::any_of(ranges.begin(), ranges.end(), [&](const Range& r) { return r.Has(tick); });
 }
 
+constexpr size_t kOpenLane = 5;
 struct Gem {
-  uint32_t length = 0, shortest = UINT32_MAX;  // a chord's longest and shortest note
+  uint32_t length = 0;                 // the longest note's
+  std::array<uint32_t, 6> lengths{};  // guitar: by lane, the open note's last
   uint8_t lanes = 0;    // guitar: green to orange; drums: kick, red, yellow, blue, green
   uint8_t cymbals = 0;  // drums, by lane
   bool open = false, tap = false;
@@ -323,13 +326,15 @@ Part GuitarOf(const Track& t, const Settings& settings, uint32_t resolution) {
     Level& level = part.levels[l];
     for (const auto& [start, note] : all) {
       Gem& gem = level[Joined(level, start, near)];
-      if (note.first < 0 || (note.first == 0 && In(open, start))) {
+      const bool is_open = note.first < 0 || (note.first == 0 && In(open, start));
+      if (is_open) {
         gem.open = true;
       } else {
         gem.lanes |= uint8_t(1 << note.first);
       }
       gem.length = std::max(gem.length, note.second);
-      gem.shortest = std::min(gem.shortest, note.second);
+      uint32_t& own = gem.lengths[is_open ? kOpenLane : size_t(note.first)];
+      own = std::max(own, note.second);
       gem.tap |= In(taps, start) || In(p[104], start);
       gem.force_hopo |= In(p[base + 5], start);
       gem.force_strum |= In(p[base + 6], start);
@@ -476,7 +481,7 @@ bool ReadChart(std::span<const uint8_t> d, const Settings& settings, Source& s, 
           if (kind <= 4) gem.lanes |= uint8_t(1 << kind);
           if (kind > 4 && kind != 7) continue;
           gem.length = std::max(gem.length, length);
-          gem.shortest = std::min(gem.shortest, length);
+          gem.lengths[kind == 7 ? kOpenLane : size_t(kind)] = length;
         }
       }
       if (gem.lanes == 0 && !gem.open) continue;
@@ -814,10 +819,15 @@ std::pair<uint32_t, uint32_t> Reach(const Part& part) {
 void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes& mid, PartInfo& info, Notes& out) {
   Writer w(name, s.resolution);
   bool opens = false;
+  std::set<uint32_t> taps;
+  // Whether notes have lengths of their own, which src/open_notes.cpp gives a chord's: so a note held on while others
+  // start is written as chords, one after the other, of it and those.
+  bool own_lengths = false;
   for (int l = 0; l < 4; ++l) {
     const uint8_t base = uint8_t(60 + l * 12);
     const Gem* before = nullptr;
     uint32_t before_at = 0;
+    std::array<uint32_t, 5> held{};  // where each lane's sustain ends
     for (auto at = part.levels[l].begin(); at != part.levels[l].end(); ++at) {
       Gem gem = at->second;
       if (gem.open && gem.lanes) {  // Rock Band cannot judge an open note within a chord
@@ -840,20 +850,50 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
       const uint32_t start = w.At(at->first);
       const auto next = std::next(at);
       const uint32_t room = next == part.levels[l].end() ? UINT32_MAX : std::max(1u, w.At(next->first) - start);
-      const uint32_t length = gem.length > s.sustain_from ? w.At(at->first + gem.length) - start : 0;
-      const uint32_t shown = std::min(std::max(length, kShort), room);
-      if (l == kExpert) {
-        out.taps += gem.tap;
-        out.cut_short += length > room + kShort;
-        out.uneven_chords += chord && length > 0 && gem.shortest + s.sustain_from < gem.length;
-      }
+      if (gem.tap) taps.insert(start);
+      const auto sustain = [&](size_t lane) {
+        return gem.lengths[lane] > s.sustain_from ? w.At(at->first + gem.lengths[lane]) - start : 0;
+      };
       if (gem.open) {
-        w.Note(base - 1, start, shown);
+        const uint32_t length = sustain(kOpenLane);
+        w.Note(base - 1, start, std::min(std::max(length, kShort), room));
         opens = true;
+        for (uint32_t& end : held) {
+          if (l == kExpert) out.cut_short += end > start + kShort;
+          end = 0;
+        }
+        if (l == kExpert) out.cut_short += length > room + kShort;
+      } else {
+        std::array<uint32_t, 5> lengths{};  // of the lanes in the chord, 0: without a sustain
+        uint8_t lanes = gem.lanes;
+        for (size_t lane = 0; lane < lengths.size(); ++lane) {
+          if (gem.lanes & 1 << lane) {
+            lengths[lane] = sustain(lane);
+          } else if (held[lane] > start + kShort) {
+            lengths[lane] = held[lane] - start;
+            lanes |= uint8_t(1 << lane);
+          }
+        }
+        const uint32_t longest = *std::max_element(lengths.begin(), lengths.end());
+        bool uneven = false;
+        for (size_t lane = 0; lane < lengths.size(); ++lane) {
+          if (!(lanes & 1 << lane)) continue;
+          if (lengths[lane] + kShort >= longest && longest > 0) lengths[lane] = longest;  // hardly different: the same
+          held[lane] = start + lengths[lane];
+          uneven |= lengths[lane] != longest;
+        }
+        // A note without a sustain ends before the ones with one.
+        const uint32_t shortest = uneven ? std::max(1u, std::min(kShort, std::min(longest, room) / 2)) : std::min(kShort, room);
+        for (size_t lane = 0; lane < lengths.size(); ++lane) {
+          if (lanes & 1 << lane) w.Note(uint8_t(base + lane), start, std::max(std::min(lengths[lane], room), shortest));
+        }
+        own_lengths |= uneven || lanes != gem.lanes;
+        if (l == kExpert) {
+          out.held_over += lanes != gem.lanes;
+          out.uneven_chords += uneven && lanes == gem.lanes;
+        }
       }
-      for (int lane = 0; lane < 5; ++lane) {
-        if (gem.lanes & 1 << lane) w.Note(uint8_t(base + lane), start, shown);
-      }
+      if (l == kExpert) out.taps += gem.tap;
       if (l >= 2) w.Note(uint8_t(base + (hopo ? 5 : 6)), start, room > 1 ? std::min(kShort, room - 1) : 1);
       ++info.gems[l];
       before = &at->second;
@@ -861,6 +901,8 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
     }
   }
   if (opens) w.Say(0, "[ENHANCED_OPENS]");
+  if (own_lengths) w.Say(0, "[NOTE_LENGTHS]");
+  for (const uint32_t tap : taps) w.Note(kTapNote, tap, 1);
   const bool bass = name == "PART BASS";
   WriteCommon(s, part, w, HandMoves(s, part, bass), !bass, opens);
   w.Append(mid);

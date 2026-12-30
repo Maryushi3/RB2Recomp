@@ -275,8 +275,11 @@ void RB2ChordHoposHook(PPCRegister& r3) {
 
 // 0x8269C22C (FretButtonUp, a fret of the sustained gem let go): true skips the drop, which waits for the leniency.
 bool RB2SustainReleaseHook(PPCRegister& r31, PPCRegister& r11) {
-  // An open note is held without a fret.
-  if (const uint8_t* base = GuestBase(); base && rb2::OpenGem(base, GemAddress(base, r31.u32, r11.s32))) return true;
+  // An open note is held without a fret, and a chord whose notes have lengths of their own by its longest ones.
+  if (const uint8_t* base = GuestBase()) {
+    const uint32_t frets = rb2::SustainFrets(base, GemAddress(base, r31.u32, r11.s32));
+    if ((frets & ~Load32(base, r31.u32 + kWatcherFretsHeld)) == 0) return true;
+  }
   if (Get().sustain_leniency <= 0) return false;
   LenientSustain* entry = FindLenient(r31.u32);
   if (entry && entry->gem == r11.s32) return true;  // already waiting
@@ -302,7 +305,7 @@ REX_HOOK_RAW(sub_8269BCB0) {
   if (options.sustain_leniency > 0) {
     if (LenientSustain* entry = FindLenient(watcher)) {
       const int32_t gem = entry->gem;
-      const uint32_t mask = base[GemAddress(base, watcher, gem) + kGemMask];
+      const uint32_t mask = rb2::SustainFrets(base, GemAddress(base, watcher, gem));
       if (int32_t(Load32(base, watcher + kWatcherSustainGem)) != gem ||
           (Load32(base, watcher + kWatcherFretsHeld) & mask) == mask) {
         *entry = {};  // ended otherwise, or held again
