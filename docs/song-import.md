@@ -21,15 +21,19 @@ those left out of the package.
   out. One set of cymbal marks serves all levels: Expert's.
 - **Vocals** of .mid songs. A .chart's lyrics have no pitches and are left out. Harmonies are not played.
 - **Sections**, the texts of the song, its picture, and a venue made as for [Rock Band 3's songs](dlc.md).
-- **Audio**: a song with a single Vorbis file keeps that file as it is, behind a seek table. All instruments share it, so a
-  missed note does not silence anything. Songs with several files, or with Opus or MP3, are left out for now ("audio to
-  encode" in the report).
+- **Audio**: a song with a single Vorbis file of 44.1 kHz keeps that file as it is, behind a seek table. Vorbis of another
+  rate, Opus, MP3 and songs of several files are decoded, mixed and written as one Vorbis file of 44.1 kHz
+  (`src/song_audio.cpp`). Files of drums, bass, guitar and vocals get channels of their own, so a missed note silences
+  them; the rest is the backing. In a song of one file all instruments share it, and a missed note silences nothing.
+- **Loudness**: each song's is measured (ITU-R BS.1770) and brought to -8.5 LUFS, the middle of Rock Band 3's own songs, by
+  the volumes in `songs.dta`. The game ignores volumes above 0, so for a quiet song the scale of the Vorbis file's codebooks
+  is raised instead, without encoding it again, as far as its peaks allow. `import.tsv` has the numbers.
 
 ## Left as they are
 
 - Open notes within a chord lose the open note: the game cannot judge both.
 - Drum hits, and notes of a chord, a few ticks apart (1/48 of a beat) are one.
-- `delay` and `Offset` move the notes by the tempo of the first bar.
+- `delay` and `Offset` move the notes (positive: later), by the tempo of the first bar.
 - Levels without notes are not marked "Expert only" yet: `src/song_levels.cpp` reads package files, not folders.
 
 ## In the game

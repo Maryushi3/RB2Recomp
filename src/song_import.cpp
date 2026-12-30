@@ -151,7 +151,7 @@ struct Source {
   bool chord_stops_hopo = false;  // no hammer-on to a note of the chord before
   Track vocals, venue, beat;
   std::vector<Text> events;
-  double delay_ms = 0;  // the audio starts so much later than the notes' time
+  double delay_ms = 0;  // the notes come so much later than the beats say
 };
 
 // --- .mid ---
@@ -758,8 +758,20 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
   w.Append(mid);
 }
 
-void WriteDrums(const Source& s, Bytes& mid, PartInfo& info) {
+void WriteDrums(const Source& s, bool apart, Bytes& mid, PartInfo& info) {
   Writer w("PART DRUMS", s.resolution);
+  Part drums = s.drums;
+  if (apart) {  // the texts say how the channels are divided: 0, one pair for the whole kit
+    for (char level = '0'; level < '4'; ++level) {
+      bool said = false;
+      for (Text& t : drums.texts) {
+        if (!t.text.starts_with("[mix ") || t.text[5] != level) continue;
+        t.text[12] = '0';
+        said = true;
+      }
+      if (!said) drums.texts.push_back({0, std::string("[mix ") + level + " drums0]"});
+    }
+  }
   std::map<uint32_t, uint8_t> toms;  // one set of marks for all levels: the hardest's
   for (int l = 0; l < 4; ++l) {
     const Level& level = s.drums.levels[l];
@@ -785,7 +797,7 @@ void WriteDrums(const Source& s, Bytes& mid, PartInfo& info) {
   }
   for (uint8_t pitch = 120; pitch < 125; ++pitch) w.Joined(pitch, s.drums.fills);
   const auto [first, last] = Reach(s.drums);
-  WriteCommon(s.drums, w, first, last);
+  WriteCommon(drums, w, first, last);
   w.Append(mid);
 }
 
@@ -868,21 +880,22 @@ Settings ReadSettings(std::string_view ini) {
 }
 
 Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& settings, double audio_ms,
-                const rb3::TextFor& text) {
+                bool drums_apart, const rb3::TextFor& text) {
   Notes out;
   Source s;
   if (!(chart ? ReadChart(file, settings, s, out) : ReadMid(file, settings, s, out))) return out;
   if (s.tempo.empty() || s.tempo.begin()->first != 0) s.tempo[0] = s.tempo.empty() ? 500000 : s.tempo.begin()->second;
   if (s.signatures.empty() || s.signatures.begin()->first != 0) s.signatures[0] = {4, 2};
   if (s.delay_ms != 0) {
-    if (MoveNotes(s, -s.delay_ms)) {
-      out.remarks.push_back("notes moved by " + std::to_string(int(-s.delay_ms)) + " ms (delay)");
+    if (MoveNotes(s, s.delay_ms)) {
+      out.remarks.push_back("notes moved by " + std::to_string(int(s.delay_ms)) + " ms (delay)");
     } else {
       out.remarks.push_back("delay of " + std::to_string(int(s.delay_ms)) + " ms not applied");
     }
   }
   if (s.guitar.Empty() && !s.keys.Empty()) {
     s.guitar = std::move(s.keys);
+    out.guitar_is_keys = true;
     out.remarks.push_back("keys on guitar");
   }
   if (s.bass.Empty() && !s.rhythm.Empty()) {
@@ -901,7 +914,7 @@ Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& setti
     ++count;
   };
   if (!s.drums.Empty()) {
-    WriteDrums(s, tracks, out.parts["drum"]);
+    WriteDrums(s, drums_apart, tracks, out.parts["drum"]);
     reach(s.drums);
     out.pro_drums = s.pro;
   }
@@ -1216,7 +1229,11 @@ std::string Entry(const std::string& key, const Settings& settings, const Notes&
     const bool there = notes.parts.contains(i.name);
     const int level = std::clamp(settings.Number(i.setting, 0), 0, 6);
     if (there) {
-      tracks += std::string("(") + i.name + " ())";
+      tracks += std::string("(") + i.name + " (";
+      if (const auto own = audio.parts.find(i.name); own != audio.parts.end()) {
+        for (const int c : own->second) tracks += std::to_string(c) + " ";
+      }
+      tracks += "))";
       hardest = std::max(hardest, level);
     }
     ranks += std::string("(") + i.name + " " + std::to_string(there ? i.ranks[size_t(level)] : 0) + ")";
@@ -1225,10 +1242,14 @@ std::string Entry(const std::string& key, const Settings& settings, const Notes&
   ranks += "(band " + std::to_string(kBand[size_t(std::clamp(band > 0 ? band : hardest, 0, 6))]) + ")";
 
   std::string pans, vols, cores;
+  char volume[16];
+  std::snprintf(volume, sizeof(volume), "%.1f ", audio.volume);
+  const auto guitar = audio.parts.find("guitar");
   for (int c = 0; c < audio.channels; ++c) {
-    pans += audio.channels == 2 ? c == 0 ? "-1.0 " : "1.0 " : "0.0 ";
-    vols += "0.0 ";
-    cores += "-1 ";
+    pans += audio.channels % 2 == 0 ? c % 2 == 0 ? "-1.0 " : "1.0 " : "0.0 ";
+    vols += volume;
+    const bool effects = guitar != audio.parts.end() && std::ranges::contains(guitar->second, c);
+    cores += effects ? "1 " : "-1 ";  // the guitar's effects switch works on its own channels only
   }
   const int ms = int(audio.ms > 0 ? audio.ms : notes.end_ms);
   int preview = settings.Number("preview_start_time", -1);

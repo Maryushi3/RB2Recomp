@@ -74,6 +74,13 @@ updates. It also contains:
 
 Components used only for tests or other platforms (Catch2, MoltenVK) are not part of the Windows executables.
 
+## Song importer
+
+`import_songs` (`docs/song-import.md`) is built only when asked for. It contains, besides the SDK's FFmpeg (for which the
+LGPL applies as below; here also its Opus decoder and libswresample):
+- **libogg** 1.3.6 (`thirdparty/libogg/`) and **libvorbis** 1.3.7 (`thirdparty/libvorbis/`): https://xiph.org, Copyright (c)
+  2002-2020 Xiph.org Foundation, BSD 3-Clause (`COPYING` in each folder).
+
 ### LGPL components
 
 FFmpeg and libmspack are statically linked into `rexruntime.dll`. As required by the LGPL, the complete

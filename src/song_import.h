@@ -37,19 +37,22 @@ struct Notes {
   int open_in_chord = 0;    // open notes left out of a chord
   int double_kicks = 0;     // of a second pedal: left out
   bool pro_drums = false;
+  bool guitar_is_keys = false;
   std::string error;        // not empty: no song came out
   std::vector<std::string> remarks;
 };
 
-// `audio_ms`: the audio's length, 0 if not known. `text` turns UTF-8 into the bytes the game reads.
+// `audio_ms`: the audio's length, 0 if not known. `drums_apart`: the drums have two channels of their own. `text` turns UTF-8 into the bytes the game reads.
 Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& settings, double audio_ms,
-                const rb3::TextFor& text);
+                bool drums_apart, const rb3::TextFor& text);
 
 // A Vorbis file as a .mogg that is not encrypted: the file as it is behind a seek table.
 struct Audio {
   Bytes header;  // what goes before the file; empty: not a single Vorbis stream
   int channels = 0, rate = 0;
   double ms = 0;
+  std::map<std::string, std::vector<int>> parts;  // the instruments' own channels, by the names of Notes::parts
+  double volume = 0;                              // in dB, for all channels
 };
 Audio WrapVorbis(std::span<const uint8_t> ogg);
 
@@ -59,7 +62,7 @@ Bytes PictureFile(std::span<const uint8_t> rgba);
 // The song's name for the game's files: letters, digits and _, its own for each song.
 std::string KeyFor(const Settings& settings, std::span<const uint8_t> notes);
 
-// The song's entry for songs.dta as Rock Band 3's (UTF-8), for rb3::TranslateSongs. No instrument has channels of its own.
+// The song's entry for songs.dta as Rock Band 3's (UTF-8), for rb3::TranslateSongs.
 std::string Entry(const std::string& key, const Settings& settings, const Notes& notes, const Audio& audio, bool picture);
 
 }  // namespace rb2::import

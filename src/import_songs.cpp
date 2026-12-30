@@ -1,8 +1,9 @@
 // import_songs LIBRARY PACKAGE [--notes FOLDER] [--only TEXT]: the songs of a Clone Hero or YARG library as one folder package
-// of Rock Band 2 (docs/song-import.md). The library is only read. Songs whose audio would have to be encoded are left out of
-// the package; --notes writes the notes of every song, theirs too, to a folder. A line for each song goes to PACKAGE/import.tsv.
+// of Rock Band 2 (docs/song-import.md). The library is only read. --notes writes the notes of every song to a folder too.
+// A line for each song goes to PACKAGE/import.tsv.
 
 #include "game_text.h"
+#include "song_audio.h"
 #include "song_import.h"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -75,6 +77,90 @@ import::Bytes Picture(const import::Bytes& file) {
   return import::PictureFile(small);
 }
 
+// The loudness songs are brought to, and how far their peaks may go then: the middle of 60 of Harmonix's own, as the game
+// mixes them.
+constexpr double kLoudness = -8.5, kPeak = 1.9;
+constexpr int kRate = 44100;  // the game's own songs'
+
+struct Sound {
+  import::Audio audio;
+  import::Bytes file;
+  double loudness = -70, raised = 0;
+  std::string error;
+};
+
+Sound SoundOf(const std::vector<fs::path>& files, const import::Notes& notes) {
+  Sound out;
+  audio::Sound all;
+  const auto finish = [&] {
+    out.loudness = audio::Loudness(all);
+    const double most = 20 * std::log10(kPeak / std::max(0.01, double(audio::Peak(all))));
+    out.audio.volume = std::clamp(kLoudness - out.loudness, -20.0, std::max(0.0, most));
+    if (out.audio.volume <= 0) return;
+    // The game takes volumes above 0 for 0: the file itself becomes louder.
+    out.raised = audio::Amplify(out.file, out.audio.volume);
+    out.audio.volume = 0;
+    const auto parts = out.audio.parts;
+    out.audio = import::WrapVorbis(out.file);
+    out.audio.parts = parts;
+  };
+  if (files.size() == 1) {
+    out.file = ReadFile(files[0]);
+    out.audio = import::WrapVorbis(out.file);
+    const audio::Sound read = audio::Read(out.file);
+    if (!read.error.empty()) {
+      out.error = read.error;
+      return out;
+    }
+    audio::Mix(all, read);
+    if (!out.audio.header.empty() && out.audio.channels <= 2 && out.audio.rate == kRate) {  // as it is
+      if (read.channels.size() == 1) all.channels.pop_back();
+      finish();
+      return out;
+    }
+  }
+  // What is no instrument's of the notes is in the background.
+  std::map<std::string, audio::Sound> stems;
+  const bool bass = std::any_of(files.begin(), files.end(), [](const fs::path& f) { return f.stem() == "bass"; });
+  for (const fs::path& path : files) {
+    const audio::Sound sound = audio::At(audio::Read(ReadFile(path)), kRate);
+    if (!sound.error.empty()) {
+      out.error = Utf8(path.filename()) + ": " + sound.error;
+      return out;
+    }
+    std::string name = Utf8(path.stem());
+    std::string part = name.starts_with("drums")    ? "drum"
+                       : name.starts_with("vocals") ? "vocals"
+                       : name == "rhythm" && !bass  ? "bass"
+                                                    : name;
+    if (notes.guitar_is_keys) part = part == "keys" ? "guitar" : part == "guitar" ? "song" : part;
+    if (files.size() == 1 || !notes.parts.contains(part)) part = "song";
+    audio::Mix(stems[part], sound);
+  }
+  size_t length = 0;
+  for (const auto& [part, stem] : stems) length = std::max(length, stem.Length());
+  audio::Sound apart;
+  apart.rate = kRate;
+  all = {};
+  for (const char* part : {"drum", "bass", "guitar", "vocals", "song"}) {
+    const auto stem = stems.find(part);
+    if (stem == stems.end()) continue;
+    audio::Mix(all, stem->second);
+    for (auto& channel : stem->second.channels) {
+      channel.resize(length);
+      if (std::string_view(part) != "song") out.audio.parts[part].push_back(int(apart.channels.size()));
+      apart.channels.push_back(std::move(channel));
+    }
+  }
+  const auto parts = out.audio.parts;
+  out.file = audio::Write(apart, 0.6f);
+  out.audio = import::WrapVorbis(out.file);
+  out.audio.parts = parts;
+  if (out.audio.header.empty()) out.error = "could not be written";
+  finish();
+  return out;
+}
+
 struct Result {
   std::string key, entry, line, state;
 };
@@ -100,14 +186,16 @@ Result Convert(const fs::path& folder, const fs::path& library, const fs::path& 
   }
   const import::Settings settings = import::ReadSettings(View(ReadFile(ini)));
   const import::Bytes file = ReadFile(mid.empty() ? chart : mid);
-  import::Bytes sound;
-  import::Audio wrapped;
-  if (audio.size() == 1) {
-    sound = ReadFile(audio[0]);
-    wrapped = import::WrapVorbis(sound);
+  import::Notes notes = import::ReadNotes(file, mid.empty(), settings, settings.Number("song_length", 0), false, GameText);
+  Sound sound;
+  if (!audio.empty() && notes.error.empty()) {
+    std::sort(audio.begin(), audio.end());
+    sound = SoundOf(audio, notes);
+    if (sound.error.empty()) {
+      notes = import::ReadNotes(file, mid.empty(), settings, sound.audio.ms, sound.audio.parts.contains("drum"), GameText);
+    }
   }
-  const import::Notes notes =
-      import::ReadNotes(file, mid.empty(), settings, wrapped.header.empty() ? settings.Number("song_length", 0) : wrapped.ms, GameText);
+  const import::Audio& wrapped = sound.audio;
   result.key = import::KeyFor(settings, file);
   rb3::Translated translated;
   rb3::Song song{result.key, "songs/" + result.key + "/" + result.key, false, false};
@@ -119,8 +207,8 @@ Result Convert(const fs::path& folder, const fs::path& library, const fs::path& 
     if (!notes_folder.empty()) WriteFile(notes_folder / (result.key + ".mid"), {translated.mid});
     if (audio.empty()) {
       result.state = "no audio";
-    } else if (wrapped.header.empty()) {
-      result.state = "audio to encode";
+    } else if (!sound.error.empty()) {
+      result.state = "failed: " + sound.error;
     } else {
       result.state = "ok";
       const import::Bytes art = picture.empty() ? import::Bytes{} : Picture(ReadFile(picture));
@@ -128,7 +216,7 @@ Result Convert(const fs::path& folder, const fs::path& library, const fs::path& 
       const fs::path to = package / "songs" / result.key;
       fs::create_directories(to / "gen");
       bool written = WriteFile(to / (result.key + ".mid"), {translated.mid}) &&
-                     WriteFile(to / (result.key + ".mogg"), {wrapped.header, sound}) && WriteFile(to / (result.key + ".pan"), {}) &&
+                     WriteFile(to / (result.key + ".mogg"), {wrapped.header, sound.file}) && WriteFile(to / (result.key + ".pan"), {}) &&
                      WriteFile(to / "gen" / (result.key + ".milo_xbox"), {translated.milo}) &&
                      WriteFile(to / "gen" / (result.key + "_weights.bin"), {translated.weights});
       if (!art.empty()) written = WriteFile(to / "gen" / (result.key + "_keep.png_xbox"), {art}) && written;
@@ -153,6 +241,10 @@ Result Convert(const fs::path& folder, const fs::path& library, const fs::path& 
   if (notes.open_in_chord) remarks += std::to_string(notes.open_in_chord) + " open notes left out of chords; ";
   if (notes.double_kicks) remarks += std::to_string(notes.double_kicks) + " double kicks left out; ";
   if (notes.parts.contains("drum") && !notes.pro_drums) remarks += "no cymbals charted; ";
+  for (const auto& [part, channels] : wrapped.parts) remarks += part + " apart; ";
+  char volume[64];
+  std::snprintf(volume, sizeof(volume), "%.1f LUFS %+.1f dB; ", sound.loudness, sound.raised + wrapped.volume);
+  remarks += volume;
   char times[96];
   std::snprintf(times, sizeof(times), "%.0f\t%.0f\t%.0f\t%.0f", notes.first_ms, notes.last_ms, notes.end_ms, wrapped.ms);
   result.line = result.state + "\t" + result.key + "\t" + Utf8(fs::relative(folder, library)) + "\t" + levels + "\t" + times + "\t" + remarks;
@@ -192,7 +284,7 @@ int wmain(int count, wchar_t** arguments) {
   std::vector<Result> results(folders.size());
   std::atomic<size_t> next = 0;
   std::vector<std::thread> workers;
-  for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); ++i) {
+  for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency() * 2 / 3, 1u, 8u); ++i) {
     workers.emplace_back([&] {
       for (size_t n; (n = next++) < folders.size();) {
         try {

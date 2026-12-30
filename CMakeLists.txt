@@ -165,7 +165,46 @@ if(WIN32)
     endif()
 endif()
 
-# Clone Hero and YARG songs as a song package (docs/song-import.md); built when asked for: --target import_songs.
-add_executable(import_songs EXCLUDE_FROM_ALL src/import_songs.cpp src/song_import.cpp src/rb3_translate.cpp src/game_text.cpp)
-target_compile_features(import_songs PRIVATE cxx_std_20)
+# Clone Hero and YARG songs as a song package (docs/song-import.md); built when asked for: --target import_songs. Their
+# audio is read with the SDK's FFmpeg, of which the game itself needs neither Opus nor the resampler, and written with
+# libvorbis.
+set(FFMPEG "${REXSDK_DIR}/thirdparty/FFmpeg")
+file(GLOB VORBIS_SOURCES CONFIGURE_DEPENDS thirdparty/libvorbis/lib/*.c)
+add_library(import_codecs STATIC EXCLUDE_FROM_ALL
+    thirdparty/libogg/src/bitwise.c
+    thirdparty/libogg/src/framing.c
+    ${VORBIS_SOURCES}
+    ${FFMPEG}/libavcodec/mdct15.c
+    ${FFMPEG}/libavcodec/opus.c
+    ${FFMPEG}/libavcodec/opus_celt.c
+    src/import_opus_pvq.c
+    ${FFMPEG}/libavcodec/opus_rc.c
+    ${FFMPEG}/libavcodec/opus_silk.c
+    ${FFMPEG}/libavcodec/opusdec.c
+    ${FFMPEG}/libavcodec/opusdsp.c
+    ${FFMPEG}/libavcodec/opustab.c
+    ${FFMPEG}/libavcodec/vorbis_data.c
+    ${FFMPEG}/libswresample/audioconvert.c
+    ${FFMPEG}/libswresample/dither.c
+    ${FFMPEG}/libswresample/options.c
+    ${FFMPEG}/libswresample/rematrix.c
+    ${FFMPEG}/libswresample/resample.c
+    ${FFMPEG}/libswresample/resample_dsp.c
+    ${FFMPEG}/libswresample/swresample.c
+    ${FFMPEG}/libswresample/swresample_frame.c)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    target_sources(import_codecs PRIVATE
+        ${FFMPEG}/libavcodec/x86/mdct15_init.c
+        ${FFMPEG}/libavcodec/x86/opusdsp_init.c
+        ${FFMPEG}/libswresample/x86/resample_init.c)
+endif()
+target_include_directories(import_codecs
+    PUBLIC thirdparty/libogg/include thirdparty/libvorbis/include
+    PRIVATE thirdparty/libvorbis/lib ${FFMPEG} ${FFMPEG}/compat/atomics/$<IF:$<BOOL:${WIN32}>,win32,gcc>)
+target_compile_definitions(import_codecs PRIVATE HAVE_AV_CONFIG_H _USE_MATH_DEFINES)
+target_compile_options(import_codecs PRIVATE -w)
+target_link_libraries(import_codecs PUBLIC libavcodec libavutil)
+add_executable(import_songs EXCLUDE_FROM_ALL
+    src/import_songs.cpp src/song_audio.cpp src/song_import.cpp src/rb3_translate.cpp src/game_text.cpp)
+target_link_libraries(import_songs PRIVATE import_codecs)
 set_target_properties(import_songs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
