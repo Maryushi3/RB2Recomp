@@ -37,6 +37,14 @@ struct Sung {
   std::string text;  // UTF-8, as charted; "+" goes on with the one before
 };
 
+// A charted weight of one of the face's poses, from the track LIPSYNC1: "[Ox_hi 140 hold]".
+struct FaceKey {
+  double ms = 0;
+  std::string pose;
+  uint8_t weight = 0;
+  char way = 'l';  // to the pose's next one: evenly (l), slower at both ends (e), or at once when it comes (h)
+};
+
 struct Notes {
   Bytes mid;  // as Rock Band 3's, for rb3::TranslateSong
   std::map<std::string, PartInfo> parts;
@@ -48,6 +56,7 @@ struct Notes {
   int held_over = 0;        // chords made of a note and the ones still held as it starts
   int uneven_chords = 0;    // chords of notes of different lengths, without those
   std::vector<Sung> sung;
+  std::vector<FaceKey> face;  // in order
   double tempo = 120;       // beats a minute, on average
   bool pro_drums = false;
   bool guitar_is_keys = false;
@@ -61,6 +70,8 @@ Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& setti
 
 // The lip sync the syllables make (song_lips.cpp), a CharLipSync for rb3::LipSyncFile; empty without any.
 Bytes LipSync(const std::vector<Sung>& sung, double song_ms);
+// The charted one.
+Bytes LipSync(const std::vector<FaceKey>& face, double song_ms);
 
 // A Vorbis file as a .mogg that is not encrypted: the file as it is behind a seek table.
 struct Audio {

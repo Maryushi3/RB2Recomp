@@ -1,4 +1,4 @@
-// rb2 - a singer's lip sync from the lyrics (docs/song-import.md), for songs that come without one.
+// rb2 - a singer's lip sync (docs/song-import.md): the chart's own, at the end, or for songs without one from the lyrics.
 //
 // The game's faces know poses named by a word that has the sound (Bump: b, m, p; Oat: oh), each in a low and a high
 // form. A CharLipSync tells for 30 frames a second the poses' weights, of a frame only those that changed. The sounds
@@ -11,6 +11,8 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <map>
+#include <string>
 #include <utility>
 
 namespace rb2::import {
@@ -208,6 +210,34 @@ void PutText(Bytes& out, std::string_view s) {
   out.insert(out.end(), s.begin(), s.end());
 }
 
+// A CharLipSync of `weight(frame, pose)`.
+Bytes File(const std::vector<std::string>& poses, size_t frames, const auto& weight) {
+  Bytes out;
+  PutBig(out, 0);  // the versions: this one's, then its base's
+  PutBig(out, 2);
+  PutText(out, "");
+  out.push_back(0);
+  PutBig(out, 0);
+  PutBig(out, uint32_t(poses.size()));
+  for (const std::string& pose : poses) PutText(out, pose);
+  Bytes data;
+  for (size_t f = 0; f < frames; ++f) {
+    const size_t count = data.size();
+    data.push_back(0);
+    for (size_t v = 0; v < poses.size(); ++v) {
+      const uint8_t now = weight(f, v), one = f > 0 ? weight(f - 1, v) : 0, two = f > 1 ? weight(f - 2, v) : 0;
+      if (now == one && one == two) continue;  // as Harmonix's: told again in the frame after a change
+      data.push_back(uint8_t(v));
+      data.push_back(now);
+      ++data[count];
+    }
+  }
+  PutBig(out, uint32_t(frames));
+  PutBig(out, uint32_t(data.size()));
+  out.insert(out.end(), data.begin(), data.end());
+  return out;
+}
+
 }  // namespace
 
 Bytes LipSync(const std::vector<Sung>& all, double song_ms) {
@@ -266,34 +296,43 @@ Bytes LipSync(const std::vector<Sung>& all, double song_ms) {
     }
   }
 
-  Bytes out;
-  PutBig(out, 0);  // the versions: this one's, then its base's
-  PutBig(out, 2);
-  PutText(out, "");
-  out.push_back(0);
-  PutBig(out, 0);
-  PutBig(out, uint32_t(kAll));
+  std::vector<std::string> poses;
   for (const char* form : {"_lo", "_hi"}) {
-    for (const char* name : kNames) PutText(out, std::string(name) + form);
+    for (const char* name : kNames) poses.push_back(std::string(name) + form);
   }
-  PutText(out, "Blink");
-  PutText(out, "Brow_up");
-  Bytes data;
-  for (size_t f = 0; f < frames; ++f) {
-    const size_t count = data.size();
-    data.push_back(0);
-    for (size_t v = 0; v < kAll; ++v) {
-      const uint8_t now = face[f][v], one = f > 0 ? face[f - 1][v] : 0, two = f > 1 ? face[f - 2][v] : 0;
-      if (now == one && one == two) continue;  // as Harmonix's: told again in the frame after a change
-      data.push_back(uint8_t(v));
-      data.push_back(now);
-      ++data[count];
+  poses.push_back("Blink");
+  poses.push_back("Brow_up");
+  return File(poses, frames, [&](size_t f, size_t v) { return face[f][v]; });
+}
+
+Bytes LipSync(const std::vector<FaceKey>& keys, double song_ms) {
+  std::map<std::string, std::vector<FaceKey>> by_pose;
+  for (const FaceKey& key : keys) {
+    if (by_pose.size() < 100 || by_pose.contains(key.pose)) by_pose[key.pose].push_back(key);  // a frame counts them in a byte
+  }
+  if (by_pose.empty() || !(song_ms > 0)) return {};
+  const size_t frames = size_t(std::min(song_ms, 3.6e6) / kFrame) + 1;
+  std::vector<std::string> poses;
+  std::vector<Bytes> weights;
+  for (const auto& [pose, own] : by_pose) {
+    poses.push_back(pose);
+    Bytes& row = weights.emplace_back(frames);
+    size_t next = 0;  // the first key still to come
+    for (size_t f = 0; f < frames; ++f) {
+      const double ms = double(f) * kFrame;
+      while (next < own.size() && own[next].ms <= ms) ++next;
+      if (next == 0) continue;
+      const FaceKey& last = own[next - 1];
+      double weight = last.weight;
+      if (next < own.size() && last.way != 'h') {
+        double part = (ms - last.ms) / (own[next].ms - last.ms);
+        if (last.way == 'e') part = part * part * (3 - 2 * part);
+        weight += (own[next].weight - weight) * part;
+      }
+      row[f] = uint8_t(std::lround(weight));
     }
   }
-  PutBig(out, uint32_t(frames));
-  PutBig(out, uint32_t(data.size()));
-  out.insert(out.end(), data.begin(), data.end());
-  return out;
+  return File(poses, frames, [&](size_t f, size_t v) { return weights[v][f]; });
 }
 
 }  // namespace rb2::import

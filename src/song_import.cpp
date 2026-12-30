@@ -152,7 +152,7 @@ struct Source {
   bool pro = false, five_lanes = false;
   uint32_t hopo_gap = 0, sustain_from = 0;
   bool chord_stops_hopo = false;  // no hammer-on to a note of the chord before
-  Track vocals, venue, beat;
+  Track vocals, venue, beat, face;
   std::vector<Text> events;
   double delay_ms = 0;  // the notes come so much later than the beats say
 };
@@ -425,6 +425,8 @@ bool ReadMid(std::span<const uint8_t> d, const Settings& settings, Source& s, No
       DrumsOf(t, settings, s, out.double_kicks);
     } else if (name == "PART VOCALS") {
       s.vocals = std::move(t);
+    } else if (name == "LIPSYNC1") {
+      s.face = std::move(t);
     } else if (name == "VENUE") {
       s.venue = std::move(t);
     } else if (name == "BEAT") {
@@ -993,6 +995,27 @@ bool WriteVocals(const Source& s, Bytes& mid, PartInfo& info, uint32_t& first, u
   return true;
 }
 
+// "[Ox_hi 140 hold]": a pose, its weight up to 255, and how it goes on to its next one.
+std::vector<FaceKey> FaceKeys(const Source& s, const Clock& clock) {
+  std::vector<FaceKey> keys;
+  for (const Event& e : s.face) {
+    if (!e.IsText()) continue;
+    std::string_view words = Trim(e.Words());
+    if (!words.starts_with('[') || !words.ends_with(']')) continue;
+    words = words.substr(1, words.size() - 2);
+    const size_t space = words.find(' ');
+    if (space == 0 || space > 40) continue;
+    const std::string_view pose = words.substr(0, space), rest = words.substr(space + 1);
+    if (pose.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string_view::npos) continue;
+    int weight = 0;
+    const auto [end, failed] = std::from_chars(rest.data(), rest.data() + rest.size(), weight);
+    if (failed != std::errc() || weight < 0 || weight > 255) continue;
+    const std::string_view way = Trim(rest.substr(size_t(end - rest.data())));
+    keys.push_back({clock.Ms(e.tick), std::string(pose), uint8_t(weight), way == "hold" ? 'h' : way == "ease" ? 'e' : 'l'});
+  }
+  return keys;
+}
+
 // The lyrics with their notes; a note without a word goes on with the one before.
 std::vector<Sung> Syllables(const Source& s, const Clock& clock) {
   std::map<uint32_t, std::string> words;
@@ -1115,6 +1138,7 @@ Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& setti
 
   const Clock clock(s);
   if (out.parts.contains("vocals")) out.sung = Syllables(s, clock);
+  out.face = FaceKeys(s, clock);
   Writer events("EVENTS", s.resolution), beat("BEAT", s.resolution);
   // The end: the chart's own, else the audio's, but after the last note.
   uint32_t end = 0, music_start = UINT32_MAX, music_end = 0;

@@ -66,8 +66,8 @@ A package's `import.tsv` says what became of each song.
   from the drum notes, hand by hand, the guitarists' left hands along the neck from the frets, the solo pose in solos, and
   rest in breaks of more than four bars. The hands and pieces are chosen as they mostly are in official charts. Someone
   without a part has nothing to follow. `anim_tempo` goes by the song's average tempo.
-- **The singer's lips**, made from the lyrics (`src/song_lips.cpp`): such songs have none, Rock Band keeps them in a file of
-  its own (`.milo`). The mouth's poses come from the syllables' spelling, by rules for romanized Japanese, English and
+- **The singer's lips**: the chart's own, from the track `LIPSYNC1`. Hardly any song has one, Rock Band keeps them in a file
+  apart (`.milo`), so for the others they are made from the lyrics (`src/song_lips.cpp`). The mouth's poses come from the syllables' spelling, by rules for romanized Japanese, English and
   Polish, at the times of their notes. Songs without a charted singer have none.
 - **Difficulties** (`diff_guitar`...). An instrument without one gets the song's (`diff_band`), which is all that Guitar Hero
   III's songs have; with neither it is the easiest.

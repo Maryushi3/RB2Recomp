@@ -278,7 +278,11 @@ Result Convert(const Source& source, const fs::path& library, const fs::path& pa
   } else if (!rb3::TranslateSong(song, notes.mid, {}, GameText, translated)) {
     result.state = "failed: the notes could not be translated";
   } else {
-    if (!notes.sung.empty()) translated.milo = rb3::LipSyncFile(import::LipSync(notes.sung, notes.end_ms));
+    if (!notes.face.empty()) {
+      translated.milo = rb3::LipSyncFile(import::LipSync(notes.face, notes.end_ms));
+    } else if (!notes.sung.empty()) {
+      translated.milo = rb3::LipSyncFile(import::LipSync(notes.sung, notes.end_ms));
+    }
     if (!notes_folder.empty()) {
       WriteFile(notes_folder / (key + ".mid"), {translated.mid});
       WriteFile(notes_folder / (key + ".milo_xbox"), {translated.milo});
