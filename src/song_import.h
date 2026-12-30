@@ -30,6 +30,13 @@ struct PartInfo {
   int gems[4] = {};  // easy to expert; a singer's are the notes of the only level there is
 };
 
+// A syllable of the lyrics and its note.
+struct Sung {
+  double from = 0, to = 0;  // milliseconds
+  int pitch = 0;
+  std::string text;  // UTF-8, as charted; "+" goes on with the one before
+};
+
 struct Notes {
   Bytes mid;  // as Rock Band 3's, for rb3::TranslateSong
   std::map<std::string, PartInfo> parts;
@@ -40,6 +47,7 @@ struct Notes {
   int cut_short = 0;        // notes held on over or as an open note, which has no chords: they end there
   int held_over = 0;        // chords made of a note and the ones still held as it starts
   int uneven_chords = 0;    // chords of notes of different lengths, without those
+  std::vector<Sung> sung;
   double tempo = 120;       // beats a minute, on average
   bool pro_drums = false;
   bool guitar_is_keys = false;
@@ -50,6 +58,9 @@ struct Notes {
 // `audio_ms`: the audio's length, 0 if not known. `drums_apart`: the drums have two channels of their own. `text` turns UTF-8 into the bytes the game reads.
 Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& settings, double audio_ms,
                 bool drums_apart, const rb3::TextFor& text);
+
+// The lip sync the syllables make (song_lips.cpp), a CharLipSync for rb3::LipSyncFile; empty without any.
+Bytes LipSync(const std::vector<Sung>& sung, double song_ms);
 
 // A Vorbis file as a .mogg that is not encrypted: the file as it is behind a seek table.
 struct Audio {
@@ -63,6 +74,8 @@ Audio WrapVorbis(std::span<const uint8_t> ogg);
 
 // 256 x 256 RGBA as the game's picture file (DXT1 with its smaller copies).
 Bytes PictureFile(std::span<const uint8_t> rgba);
+// 128 x 128 RGBA with what is transparent (DXT5).
+Bytes IconFile(std::span<const uint8_t> rgba);
 
 // The song's name for the game's files: letters, digits and _, its own for each song.
 std::string KeyFor(const Settings& settings, std::span<const uint8_t> notes);

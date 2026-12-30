@@ -13,6 +13,20 @@ named with the reason.
 
 The buttons are there when `import_songs.exe` is beside the launcher.
 
+## Packs
+
+Every folder directly in the library's with five songs or more is a pack. In the song list sorted **By location** (Deluxe)
+it is a group of its own with the folder's name, and its songs have its icon in every sorting. Rename or move the folders
+and import again to arrange them differently; that converts nothing anew. Songs of smaller folders are "Custom Songs".
+
+A pack's icon is the first of these there is:
+
+1. `icon.png` or `icon.jpg` in the pack's folder,
+2. the picture that comes with its songs, named as the `icon` of their `song.ini` (`jrb.png`),
+3. YARG's own icon for that name, if YARG is installed beside the library's folder or by its launcher. Its icons are read
+   from there; none come with this program,
+4. the first four covers.
+
 ## The program
 
     cmake --build --preset win-amd64-release --target import_songs
@@ -52,6 +66,11 @@ A package's `import.tsv` says what became of each song.
   from the drum notes, hand by hand, the guitarists' left hands along the neck from the frets, the solo pose in solos, and
   rest in breaks of more than four bars. The hands and pieces are chosen as they mostly are in official charts. Someone
   without a part has nothing to follow. `anim_tempo` goes by the song's average tempo.
+- **The singer's lips**, made from the lyrics (`src/song_lips.cpp`): such songs have none, Rock Band keeps them in a file of
+  its own (`.milo`). The mouth's poses come from the syllables' spelling, by rules for romanized Japanese, English and
+  Polish, at the times of their notes. Songs without a charted singer have none.
+- **Difficulties** (`diff_guitar`...). An instrument without one gets the song's (`diff_band`), which is all that Guitar Hero
+  III's songs have; with neither it is the easiest.
 - **Sections**, the texts of the song, its picture, and a venue made as for [Rock Band 3's songs](dlc.md).
 - **Audio**: a song with a single Vorbis file of 44.1 kHz keeps that file as it is, behind a seek table. Vorbis of another
   rate, Opus, MP3 and songs of several files are decoded, mixed and written as one Vorbis file of 44.1 kHz
@@ -68,6 +87,10 @@ A package's `import.tsv` says what became of each song.
 - `delay` and `Offset` move the notes (positive: later), by the tempo of the first bar.
 
 ## In the game
+
+A package's folder `packs` has `packs.txt`, with the packs and their songs, and two pictures for each pack. The songs name
+their pack as `game_origin` in `songs.dta`. `src/song_packs.cpp` reads the folder when the game starts, gives the groups
+their names and pictures, and the songs' rows their icons.
 
 The drums of a song whose instruments share the audio have no channels of their own, for which the game crashed
 (`src/mixed_songs.cpp`). Such packages need this build.

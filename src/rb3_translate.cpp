@@ -970,6 +970,8 @@ constexpr std::string_view kTracks[] = {"PART DRUMS", "PART BASS", "PART GUITAR"
 
 }  // namespace
 
+Bytes LipSyncFile(std::span<const uint8_t> lip_sync) { return MiloWith(lip_sync); }
+
 bool TranslateSong(const Song& song, std::span<const uint8_t> mid, std::span<const uint8_t> milo, const TextFor& text,
                    Translated& out) {
   if (mid.size() < 22 || std::memcmp(mid.data(), "MThd", 4) != 0) return false;

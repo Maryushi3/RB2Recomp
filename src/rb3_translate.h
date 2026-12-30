@@ -40,6 +40,9 @@ struct Translated {
 bool TranslateSong(const Song& song, std::span<const uint8_t> mid, std::span<const uint8_t> milo, const TextFor& text,
                    Translated& out);
 
+// A CharLipSync in the file a song of Rock Band 2 has it in; an empty one gives the file of a song without.
+Bytes LipSyncFile(std::span<const uint8_t> lip_sync);
+
 // UTF-8 if it is valid as such, else Windows-1252: as UTF-8.
 std::string ToUtf8(std::string_view text);
 

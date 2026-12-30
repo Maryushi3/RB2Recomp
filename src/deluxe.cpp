@@ -9,6 +9,7 @@
 
 #include "deluxe.h"
 #include "pro_drums.h"
+#include "song_packs.h"
 
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/vfs.h>
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -80,6 +82,10 @@ REX_HOOK_RAW(sub_826BE2B8) {
   const char* name = ctx.r3.u32 ? reinterpret_cast<const char*>(base + ctx.r3.u32) : "";
   rb2::NoteSongFileOpened(name);
   if (const char* own = rb2::ProDrumsFile(name)) {
+    OpenAs(ctx, base, own);
+    return;
+  }
+  if (const std::string own = rb2::SongPackFile(std::string_view(name, strnlen(name, 256))); !own.empty()) {
     OpenAs(ctx, base, own);
     return;
   }

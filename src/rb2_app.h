@@ -22,6 +22,7 @@
 #include "options.h"
 #include "project.h"
 #include "quit_prompt.h"
+#include "song_packs.h"
 #include "song_search.h"
 #include "startup.h"
 #include "widescreen.h"
@@ -93,6 +94,7 @@ class Rb2App : public rex::ReXApp {
     if (runtime()) {
       rb2::SetUpDeluxeSettings(runtime()->file_system(), user_data_root());
       rb2::SetUpProDrumsFiles(runtime()->file_system(), user_data_root());
+      rb2::SetUpSongPacks(runtime()->file_system(), user_data_root());
       rb2::SetUpRb3Songs(runtime()->kernel_state());
     }
     // B on the title screen asks whether to quit (src/quit_prompt.cpp).

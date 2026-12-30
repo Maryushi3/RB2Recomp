@@ -993,6 +993,28 @@ bool WriteVocals(const Source& s, Bytes& mid, PartInfo& info, uint32_t& first, u
   return true;
 }
 
+// The lyrics with their notes; a note without a word goes on with the one before.
+std::vector<Sung> Syllables(const Source& s, const Clock& clock) {
+  std::map<uint32_t, std::string> words;
+  for (const Event& e : s.vocals) {
+    if (e.IsText() && !e.Words().starts_with('[')) words[e.tick] = std::string(Trim(rb3::ToUtf8(e.Words())));
+  }
+  std::vector<Sung> sung;
+  std::map<uint8_t, uint32_t> on;
+  for (const Event& e : s.vocals) {
+    if ((!e.On() && !e.Off()) || e.data[0] < 36 || e.data[0] > 84) continue;
+    if (e.On()) {
+      on[e.data[0]] = e.tick;
+    } else if (const auto from = on.find(e.data[0]); from != on.end()) {
+      const auto word = words.find(from->second);
+      sung.push_back({clock.Ms(from->second), clock.Ms(e.tick), e.data[0], word == words.end() ? "+" : word->second});
+      on.erase(from);
+    }
+  }
+  std::stable_sort(sung.begin(), sung.end(), [](const Sung& a, const Sung& b) { return a.from < b.from; });
+  return sung;
+}
+
 void Put(Bytes& out, uint32_t v, int bytes) {
   for (int shift = (bytes - 1) * 8; shift >= 0; shift -= 8) out.push_back(uint8_t(v >> shift));
 }
@@ -1092,6 +1114,7 @@ Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& setti
   }
 
   const Clock clock(s);
+  if (out.parts.contains("vocals")) out.sung = Syllables(s, clock);
   Writer events("EVENTS", s.resolution), beat("BEAT", s.resolution);
   // The end: the chart's own, else the audio's, but after the last note.
   uint32_t end = 0, music_start = UINT32_MAX, music_end = 0;
@@ -1249,13 +1272,37 @@ Audio WrapVorbis(std::span<const uint8_t> ogg) {
   return audio;
 }
 
-Bytes PictureFile(std::span<const uint8_t> rgba) {
-  size_t size = 256;
+namespace {
+
+// A block's transparency as DXT5 has it: two ends and 3 bits a pixel, in the console's order of bytes.
+template <typename Color>
+void PutAlpha(Bytes& out, const Color (&block)[16]) {
+  int low = 255, high = 0;
+  for (const Color& p : block) low = std::min(low, p[3]), high = std::max(high, p[3]);
+  uint64_t bits = 0;
+  if (high > low) {
+    for (size_t i = 0; i < 16; ++i) {
+      const int step = ((high - block[i][3]) * 7 + (high - low) / 2) / (high - low);  // 0: the high end, 7: the low one
+      bits |= uint64_t(step == 0 ? 0 : step == 7 ? 1 : step + 1) << (3 * i);
+    }
+  }
+  const uint8_t bytes[8] = {uint8_t(high),       uint8_t(low),        uint8_t(bits),       uint8_t(bits >> 8),
+                            uint8_t(bits >> 16), uint8_t(bits >> 24), uint8_t(bits >> 32), uint8_t(bits >> 40)};
+  for (size_t i = 0; i < 8; ++i) out.push_back(bytes[i ^ 1]);
+}
+
+// `size` x `size` RGBA with its smaller copies: DXT1, or DXT5 with the transparency.
+Bytes TextureFile(std::span<const uint8_t> rgba, size_t size, bool transparent) {
   if (rgba.size() != size * size * 4) return {};
-  using Color = std::array<int, 3>;
+  using Color = std::array<int, 4>;
   std::vector<Color> image(size * size);
-  for (size_t i = 0; i < image.size(); ++i) image[i] = {rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]};
-  Bytes out{1, 4, 8, 0, 0, 0, 4, 0, 1, 0, 1, 0x80, 0, 0, 0, 0};
+  for (size_t i = 0; i < image.size(); ++i) image[i] = {rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]};
+  uint8_t copies = 0;
+  for (size_t s = size; s > 4; s /= 2) ++copies;
+  const uint8_t high_byte = uint8_t(size >> 8), low_byte = uint8_t(size);
+  const size_t row = transparent ? size : size / 2;
+  Bytes out{1, uint8_t(transparent ? 8 : 4), uint8_t(transparent ? 24 : 8), 0, 0, 0, transparent ? copies : uint8_t(4),
+            low_byte, high_byte, low_byte, high_byte, uint8_t(row), uint8_t(row >> 8)};
   out.resize(32);
   const auto packed = [](const Color& c) {
     return uint32_t((c[0] * 31 + 127) / 255) << 11 | uint32_t((c[1] * 63 + 127) / 255) << 5 | uint32_t((c[2] * 31 + 127) / 255);
@@ -1266,11 +1313,12 @@ Bytes PictureFile(std::span<const uint8_t> rgba) {
   for (; size >= 4; size /= 2) {
     for (size_t y = 0; y < size; y += 4) {
       for (size_t x = 0; x < size; x += 4) {
-        Color block[16], low{255, 255, 255}, high{0, 0, 0};
+        Color block[16], low{255, 255, 255, 0}, high{};
         for (size_t i = 0; i < 16; ++i) {
           block[i] = image[(y + i / 4) * size + x + i % 4];
           for (size_t c = 0; c < 3; ++c) low[c] = std::min(low[c], block[i][c]), high[c] = std::max(high[c], block[i][c]);
         }
+        if (transparent) PutAlpha(out, block);
         // The two ends: the diagonal of the colors' box along which they lie.
         size_t widest = 0;
         for (size_t c = 1; c < 3; ++c) {
@@ -1309,7 +1357,7 @@ Bytes PictureFile(std::span<const uint8_t> rgba) {
     std::vector<Color> smaller(half * half);
     for (size_t y = 0; y < half; ++y) {
       for (size_t x = 0; x < half; ++x) {
-        for (size_t c = 0; c < 3; ++c) {
+        for (size_t c = 0; c < 4; ++c) {
           smaller[y * half + x][c] = (image[2 * y * size + 2 * x][c] + image[2 * y * size + 2 * x + 1][c] +
                                       image[(2 * y + 1) * size + 2 * x][c] + image[(2 * y + 1) * size + 2 * x + 1][c]) / 4;
         }
@@ -1319,6 +1367,11 @@ Bytes PictureFile(std::span<const uint8_t> rgba) {
   }
   return out;
 }
+
+}  // namespace
+
+Bytes PictureFile(std::span<const uint8_t> rgba) { return TextureFile(rgba, 256, false); }
+Bytes IconFile(std::span<const uint8_t> rgba) { return TextureFile(rgba, 128, true); }
 
 std::string KeyFor(const Settings& settings, std::span<const uint8_t> notes) {
   std::string name;
@@ -1371,18 +1424,23 @@ std::string Entry(const std::string& key, const Settings& settings, const Notes&
   struct Instrument {
     const char* name;
     const char* setting;
-    std::array<int, 7> ranks;  // where the game's difficulty dots begin
+    std::array<int, 7> ranks;  // the middle of each of the game's difficulties, no dot to devils
   };
-  static constexpr Instrument kInstruments[] = {{"drum", "diff_drums", {1, 124, 151, 178, 242, 345, 448}},
-                                                {"bass", "diff_bass", {1, 135, 181, 228, 293, 364, 436}},
-                                                {"guitar", "diff_guitar", {1, 139, 176, 221, 267, 333, 409}},
-                                                {"vocals", "diff_vocals", {1, 132, 175, 218, 279, 353, 427}}};
-  static constexpr std::array<int, 7> kBand = {1, 165, 215, 243, 267, 292, 345};
+  static constexpr Instrument kInstruments[] = {{"drum", "diff_drums", {116, 151, 189, 253, 324, 376, 482}},
+                                                {"bass", "diff_bass", {132, 195, 240, 279, 324, 376, 506}},
+                                                {"guitar", "diff_guitar", {122, 170, 221, 275, 329, 381, 459}},
+                                                {"vocals", "diff_vocals", {119, 160, 201, 240, 279, 336, 414}}};
+  static constexpr std::array<int, 7> kBand = {129, 190, 248, 302, 357, 419, 505};
+  // Old song.ini files, Guitar Hero's songs for example, have only the song's difficulty: it is that of the instruments
+  // that say nothing about theirs.
+  const int band = settings.Number("diff_band", -1);
   std::string tracks, ranks;
   int hardest = 0;
   for (const Instrument& i : kInstruments) {
     const bool there = notes.parts.contains(i.name);
-    const int level = std::clamp(settings.Number(i.setting, 0), 0, 6);
+    int level = settings.Number(i.setting, -1);
+    if (level < 0) level = band;
+    level = std::clamp(level, 0, 6);
     if (there) {
       tracks += std::string("(") + i.name + " (";
       if (const auto own = audio.parts.find(i.name); own != audio.parts.end()) {
@@ -1393,7 +1451,6 @@ std::string Entry(const std::string& key, const Settings& settings, const Notes&
     }
     ranks += std::string("(") + i.name + " " + std::to_string(there ? i.ranks[size_t(level)] : 0) + ")";
   }
-  const int band = settings.Number("diff_band", -1);
   ranks += "(band " + std::to_string(kBand[size_t(std::clamp(band > 0 ? band : hardest, 0, 6))]) + ")";
 
   std::string pans, vols, cores;

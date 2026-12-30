@@ -90,6 +90,7 @@ set(RB2_SOURCES
     src/screen_fx.cpp
     src/scripts.cpp
     src/song_levels.cpp
+    src/song_packs.cpp
     src/game_text.cpp
     src/mixed_songs.cpp
     src/open_notes.cpp
@@ -205,6 +206,6 @@ target_compile_definitions(import_codecs PRIVATE HAVE_AV_CONFIG_H _USE_MATH_DEFI
 target_compile_options(import_codecs PRIVATE -w)
 target_link_libraries(import_codecs PUBLIC libavcodec libavutil)
 add_executable(import_songs EXCLUDE_FROM_ALL
-    src/import_songs.cpp src/song_audio.cpp src/song_import.cpp src/rb3_translate.cpp src/game_text.cpp)
+    src/import_songs.cpp src/song_audio.cpp src/song_import.cpp src/song_lips.cpp src/rb3_translate.cpp src/game_text.cpp)
 target_link_libraries(import_songs PRIVATE import_codecs)
 set_target_properties(import_songs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")

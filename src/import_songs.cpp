@@ -73,27 +73,36 @@ std::string GameText(std::string_view utf8) {
   return out;
 }
 
-// The picture at 256 x 256, each pixel the mean of those it covers.
-import::Bytes Picture(const import::Bytes& file) {
+// A picture at `size` x `size`, each pixel the mean of those it covers; empty if it cannot be read.
+import::Bytes Scaled(const import::Bytes& file, int size) {
   int w = 0, h = 0, n = 0;
   stbi_uc* pixels = stbi_load_from_memory(file.data(), int(file.size()), &w, &h, &n, 4);
   if (!pixels) return {};
-  import::Bytes small(256 * 256 * 4);
-  for (int y = 0; y < 256; ++y) {
-    const int y0 = int(int64_t(y) * h / 256), y1 = std::max(y0 + 1, int(int64_t(y + 1) * h / 256));
-    for (int x = 0; x < 256; ++x) {
-      const int x0 = int(int64_t(x) * w / 256), x1 = std::max(x0 + 1, int(int64_t(x + 1) * w / 256));
-      for (int c = 0; c < 4; ++c) {
-        uint64_t sum = 0;
-        for (int sy = y0; sy < y1; ++sy) {
-          for (int sx = x0; sx < x1; ++sx) sum += pixels[(size_t(sy) * size_t(w) + size_t(sx)) * 4 + size_t(c)];
+  import::Bytes small(size_t(size) * size_t(size) * 4);
+  for (int y = 0; y < size; ++y) {
+    const int y0 = int(int64_t(y) * h / size), y1 = std::max(y0 + 1, int(int64_t(y + 1) * h / size));
+    for (int x = 0; x < size; ++x) {
+      const int x0 = int(int64_t(x) * w / size), x1 = std::max(x0 + 1, int(int64_t(x + 1) * w / size));
+      uint64_t sum[3] = {}, solid = 0;
+      for (int sy = y0; sy < y1; ++sy) {
+        for (int sx = x0; sx < x1; ++sx) {
+          const stbi_uc* from = pixels + (size_t(sy) * size_t(w) + size_t(sx)) * 4;
+          for (int c = 0; c < 3; ++c) sum[c] += uint64_t(from[c]) * from[3];  // what is transparent has no color
+          solid += from[3];
         }
-        small[size_t(y * 256 + x) * 4 + size_t(c)] = uint8_t(sum / uint64_t(int64_t(y1 - y0) * (x1 - x0)));
       }
+      uint8_t* to = small.data() + size_t(y * size + x) * 4;
+      for (int c = 0; c < 3; ++c) to[c] = uint8_t(solid ? sum[c] / solid : 0);
+      to[3] = uint8_t(solid / uint64_t(int64_t(y1 - y0) * (x1 - x0)));
     }
   }
   stbi_image_free(pixels);
-  return import::PictureFile(small);
+  return small;
+}
+
+import::Bytes Picture(const import::Bytes& file) {
+  const import::Bytes small = Scaled(file, 256);
+  return small.empty() ? small : import::PictureFile(small);
 }
 
 // The loudness songs are brought to, and how far their peaks may go then: the middle of 60 of Harmonix's own, as the game
@@ -185,6 +194,7 @@ struct Source {
   fs::path folder, ini, mid, chart, picture;
   std::vector<fs::path> audio;
   std::string key, stamp;  // the song's name for the game, and what tells whether its files changed
+  std::string icon;        // its source, by Clone Hero's and YARG's short names
 };
 
 Source Look(const fs::path& folder) {
@@ -232,7 +242,13 @@ Source Look(const fs::path& folder) {
   char text[24];
   std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
   out.stamp = text;
-  out.key = import::KeyFor(import::ReadSettings(View(ini)), notes);
+  const import::Settings settings = import::ReadSettings(View(ini));
+  out.key = import::KeyFor(settings, notes);
+  for (const char c : settings.Text("icon")) {
+    const char small = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+    if ((small >= 'a' && small <= 'z') || (small >= '0' && small <= '9') || small == '_' || small == '-') out.icon += small;
+  }
+  if (out.icon == "0") out.icon.clear();
   return out;
 }
 
@@ -243,7 +259,7 @@ struct Result {
 
 Result Convert(const Source& source, const fs::path& library, const fs::path& package, const fs::path& notes_folder) {
   Result result;
-  const auto& [folder, ini, mid, chart, picture, audio, key, stamp] = source;
+  const auto& [folder, ini, mid, chart, picture, audio, key, stamp, icon] = source;
   const import::Settings settings = import::ReadSettings(View(ReadFile(ini)));
   const import::Bytes file = ReadFile(mid.empty() ? chart : mid);
   import::Notes notes = import::ReadNotes(file, mid.empty(), settings, settings.Number("song_length", 0), false, GameText);
@@ -262,7 +278,11 @@ Result Convert(const Source& source, const fs::path& library, const fs::path& pa
   } else if (!rb3::TranslateSong(song, notes.mid, {}, GameText, translated)) {
     result.state = "failed: the notes could not be translated";
   } else {
-    if (!notes_folder.empty()) WriteFile(notes_folder / (key + ".mid"), {translated.mid});
+    if (!notes.sung.empty()) translated.milo = rb3::LipSyncFile(import::LipSync(notes.sung, notes.end_ms));
+    if (!notes_folder.empty()) {
+      WriteFile(notes_folder / (key + ".mid"), {translated.mid});
+      WriteFile(notes_folder / (key + ".milo_xbox"), {translated.milo});
+    }
     if (audio.empty()) {
       result.state = "no audio";
     } else if (!sound.error.empty()) {
@@ -314,9 +334,196 @@ Result Convert(const Source& source, const fs::path& library, const fs::path& pa
   return result;
 }
 
+// --- The library's packs ---
+//
+// Every folder of the library with some songs is a source of its own in the game (src/song_packs.cpp): its name, its icon
+// and its songs go to the package's folder packs.
+
+constexpr size_t kLeastSongs = 5;  // fewer stay with the other custom songs
+constexpr const char* kOtherSongs = "ugc_plus";
+
+struct Pack {
+  std::string tag, name;
+  std::vector<size_t> songs;
+  std::vector<import::Bytes> pictures;  // one: its icon; more: covers
+  uint64_t sum = 0;                     // the pictures'
+};
+
+// The source's name in the songs' entries: the game orders the sources by it.
+std::string TagFor(const std::string& name) {
+  std::string tag;
+  bool whole = true;
+  uint32_t sum = 2166136261u;
+  for (const char c : name) {
+    sum = (sum ^ uint8_t(c)) * 16777619u;
+    const char small = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+    if ((small >= 'a' && small <= 'z') || (small >= '0' && small <= '9')) {
+      tag += small;
+    } else if (!tag.empty() && tag.back() != '_') {
+      tag += '_';
+    }
+    whole &= uint8_t(c) < 0x80;
+  }
+  if (tag.size() > 40) tag.resize(40), whole = false;
+  while (!tag.empty() && tag.back() == '_') tag.pop_back();
+  char number[12] = "";
+  if (!whole || tag.empty()) std::snprintf(number, sizeof(number), "_%08x", sum);
+  return std::string(kOtherSongs) + "_" + tag + number;
+}
+
+// Where YARG is installed near the library or by its own launcher: its icons of the known sources.
+std::vector<fs::path> IconFolders(const fs::path& library) {
+  std::vector<fs::path> found;
+  const auto look = [&](const fs::path& program) {
+    const fs::path sources = program / "YARG_Data" / "StreamingAssets" / "sources" / "OpenSource-master";
+    std::error_code ec;
+    for (const char* kind : {"base", "extra"}) {
+      if (fs::exists(sources / kind / "index.json", ec)) found.push_back(sources / kind);
+    }
+  };
+  const auto look_in = [&](const fs::path& parent) {
+    std::error_code ec, inner;
+    for (const auto& entry : fs::directory_iterator(parent, fs::directory_options::skip_permission_denied, ec)) {
+      if (!entry.is_directory(inner)) continue;
+      look(entry.path());
+      for (const auto& own : fs::directory_iterator(entry.path() / "YARG Installs", inner)) look(own.path() / "installation");
+    }
+  };
+  look_in(library.parent_path());
+  if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) {
+    std::error_code ec;
+    for (const auto& own : fs::directory_iterator(fs::path(local) / "YARC" / "YARG Installs", ec)) look(own.path() / "installation");
+  }
+  return found;
+}
+
+// The icon's file of a source, by index.json: {"ids": ["gh3"], "names": ..., "icon": "gh3", ...}.
+fs::path KnownIcon(const std::vector<fs::path>& folders, const std::string& source) {
+  for (const fs::path& folder : folders) {
+    const import::Bytes index = ReadFile(folder / "index.json");
+    const std::string_view text = View(index);
+    for (size_t at = 0; (at = text.find("\"ids\"", at)) != std::string_view::npos; ++at) {
+      const size_t end = text.find(']', at);
+      if (end == std::string_view::npos) break;
+      if (text.substr(at, end - at).find('"' + source + '"') == std::string_view::npos) continue;
+      const size_t icon = text.find("\"icon\"", end), from = text.find('"', text.find(':', icon)), to = text.find('"', from + 1);
+      if (icon == std::string_view::npos || from == std::string_view::npos || to == std::string_view::npos) break;
+      const std::string name(text.substr(from + 1, to - from - 1));
+      if (name == "generic" || name == "custom" || name.find_first_of("/\\:.") != std::string::npos) break;
+      std::error_code ec;
+      if (const fs::path file = folder / "icons" / (name + ".png"); fs::exists(file, ec)) return file;
+      break;
+    }
+  }
+  return {};
+}
+
+std::vector<Pack> PacksOf(const fs::path& library, const std::vector<fs::path>& folders, const std::vector<Source>& sources,
+                          const std::vector<Result>& results) {
+  std::map<fs::path, std::vector<size_t>> by_folder;
+  for (size_t n = 0; n < folders.size(); ++n) {
+    if (results[n].entry.empty()) continue;
+    const fs::path inside = folders[n].lexically_relative(library);
+    if (std::distance(inside.begin(), inside.end()) > 1) by_folder[*inside.begin()].push_back(n);
+  }
+  std::vector<Pack> packs;
+  std::vector<fs::path> known;
+  bool looked = false;
+  for (auto& [folder, songs] : by_folder) {
+    if (songs.size() < kLeastSongs) continue;
+    Pack pack;
+    pack.name = Utf8(folder);
+    pack.tag = TagFor(pack.name);
+    // Its icon: the user's own, else that of the source most of its songs name, else the first covers.
+    std::vector<fs::path> files;
+    std::error_code ec;
+    for (const char* own : {"icon.png", "icon.jpg", "icon.jpeg"}) {
+      if (files.empty() && fs::exists(library / folder / own, ec)) files.push_back(library / folder / own);
+    }
+    std::map<std::string, size_t> named;
+    for (const size_t n : songs) ++named[sources[n].icon];
+    const auto most = std::max_element(named.begin(), named.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    if (files.empty() && !most->first.empty()) {
+      for (const size_t n : songs) {
+        if (fs::exists(folders[n] / (most->first + ".png"), ec)) {
+          files.push_back(folders[n] / (most->first + ".png"));
+          break;
+        }
+      }
+      if (files.empty()) {
+        if (!looked) known = IconFolders(library), looked = true;
+        if (const fs::path file = KnownIcon(known, most->first); !file.empty()) files.push_back(file);
+      }
+    }
+    if (files.empty()) {
+      for (const size_t n : songs) {
+        if (files.size() < 4 && !sources[n].picture.empty()) files.push_back(sources[n].picture);
+      }
+      if (files.size() < 4) files.resize(std::min<size_t>(files.size(), 1));
+    }
+    pack.sum = 0xCBF29CE484222325ull;
+    for (const fs::path& file : files) {
+      pack.pictures.push_back(ReadFile(file));
+      for (const uint8_t b : pack.pictures.back()) pack.sum = (pack.sum ^ b) * 0x100000001B3ull;
+    }
+    pack.songs = std::move(songs);
+    packs.push_back(std::move(pack));
+  }
+  return packs;
+}
+
+// "rb2 packs 1", then "pack TAG SUM NAME" and "song KEY" for each of its songs.
+std::string PackList(const std::vector<Pack>& packs, const std::vector<Source>& sources) {
+  std::string list = "rb2 packs 1\n";
+  for (const Pack& pack : packs) {
+    char sum[24];
+    std::snprintf(sum, sizeof(sum), "%016llx", static_cast<unsigned long long>(pack.sum));
+    list += "pack " + pack.tag + " " + sum + " " + pack.name + "\n";
+    for (const size_t n : pack.songs) list += "song " + sources[n].key + "\n";
+  }
+  return list;
+}
+
+void SetSource(std::string& entry, const std::string& tag) {
+  constexpr std::string_view kField = "(game_origin ";
+  const size_t from = entry.find(kField), end = from == std::string::npos ? from : entry.find(')', from);
+  if (end != std::string::npos) entry.replace(from + kField.size(), end - from - kField.size(), tag);
+}
+
+// For pack number N of the list: N.png_xbox for the songs' rows and N_keep.png_xbox, large, for the list's side.
+bool WritePictures(const Pack& pack, const fs::path& folder, size_t number) {
+  const int count = pack.pictures.size() == 4 ? 2 : 1;  // four covers, two by two
+  const auto draw = [&](int size, int room, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    import::Bytes image(size_t(size) * size_t(size) * 4);
+    for (size_t i = 0; i < image.size(); i += 4) image[i] = r, image[i + 1] = g, image[i + 2] = b, image[i + 3] = a;
+    for (int n = 0; n < count * count && size_t(n) < pack.pictures.size(); ++n) {
+      const int part = room / count, x0 = (size - room) / 2 + n % count * part, y0 = (size - room) / 2 + n / count * part;
+      const import::Bytes small = Scaled(pack.pictures[size_t(n)], part);
+      if (small.empty()) continue;
+      for (int y = 0; y < part; ++y) {
+        for (int x = 0; x < part; ++x) {
+          const uint8_t* from = small.data() + size_t(y * part + x) * 4;
+          uint8_t* to = image.data() + size_t((y0 + y) * size + x0 + x) * 4;
+          if (a == 0) {
+            std::copy_n(from, 4, to);
+          } else {
+            for (int c = 0; c < 3; ++c) to[c] = uint8_t((from[c] * from[3] + to[c] * (255 - from[3])) / 255);
+          }
+        }
+      }
+    }
+    return image;
+  };
+  const bool covers = count > 1;
+  return WriteFile(folder / (std::to_string(number) + ".png_xbox"), {import::IconFile(draw(128, 128, 0, 0, 0, 0))}) &&
+         WriteFile(folder / (std::to_string(number) + "_keep.png_xbox"),
+                   {import::PictureFile(draw(256, covers ? 256 : 208, 22, 22, 26, 255))});
+}
+
 // The converter's version: songs of another one are converted again.
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
 constexpr const char* kState = "import.txt";
+constexpr const char *kPacks = "packs", *kPackList = "packs.txt";
 
 struct Song {
   std::string stamp, key, folder, entry, line;  // no key: it could not be converted, and its line says why
@@ -500,7 +707,8 @@ int Import(const fs::path& library, const Folders* at, fs::path package, const f
   };
   if (at) {
     Tell("songs " + std::to_string(folders.size()) + " " + std::to_string(to_convert.size()));
-    if (to_convert.empty() && !old.package.empty() && taken.size() == had) {
+    if (to_convert.empty() && !old.package.empty() && taken.size() == had &&
+        PackList(PacksOf(library, folders, sources, results), sources) == View(ReadFile(old.package / kPacks / kPackList))) {
       Tell("same " + std::to_string(taken.size()) + " " + std::to_string(failed()));
       return 0;
     }
@@ -528,6 +736,12 @@ int Import(const fs::path& library, const Folders* at, fs::path package, const f
     Recover(*at);
     Tell("error write");
     return 1;
+  }
+
+  const std::vector<Pack> packs = PacksOf(library, folders, sources, results);
+  for (Result& r : results) SetSource(r.entry, kOtherSongs);
+  for (const Pack& pack : packs) {
+    for (const size_t n : pack.songs) SetSource(results[n].entry, pack.tag);
   }
 
   // The list of what is taken over comes from the old package's.
@@ -564,7 +778,14 @@ int Import(const fs::path& library, const Folders* at, fs::path package, const f
   const fs::path from = at ? at->title : package;
   const std::string state = "rb2 import " + std::to_string(kVersion) + "\nlibrary " + Utf8(library.lexically_proximate(from)) + "\nsongs " +
                             std::to_string(count) + "\n" + songs;
-  if (!WriteFile(package / "songs" / "songs.dta", {Span(dta)}) || !WriteFile(package / "import.tsv", {Span(report)}) ||
+  std::error_code made;
+  fs::create_directories(package / kPacks, made);
+  std::atomic<bool> pictures = true;
+  in_parallel(packs.size(), [&](size_t n) {
+    if (!WritePictures(packs[n], package / kPacks, n)) pictures = false;
+  });
+  if (!pictures || !WriteFile(package / kPacks / kPackList, {Span(PackList(packs, sources))}) ||
+      !WriteFile(package / "songs" / "songs.dta", {Span(dta)}) || !WriteFile(package / "import.tsv", {Span(report)}) ||
       !WriteFile(package / kState, {Span(state)})) {
     if (at) Recover(*at);
     Tell("error write");
@@ -573,6 +794,7 @@ int Import(const fs::path& library, const Folders* at, fs::path package, const f
   if (!at) {
     std::printf("%zu songs\n", results.size());
     for (const auto& [name, number] : states) std::printf("%5d %s\n", number, name.c_str());
+    for (const Pack& pack : packs) std::printf("%5zu in %s (%s, %zu pictures)\n", pack.songs.size(), pack.name.c_str(), pack.tag.c_str(), pack.pictures.size());
     return 0;
   }
 
