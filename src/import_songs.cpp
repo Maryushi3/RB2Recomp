@@ -525,7 +525,7 @@ bool WritePictures(const Pack& pack, const fs::path& folder, size_t number) {
 }
 
 // The converter's version: songs of another one are converted again.
-constexpr int kVersion = 3;
+constexpr int kVersion = 4;
 constexpr const char* kState = "import.txt";
 constexpr const char *kPacks = "packs", *kPackList = "packs.txt";
 

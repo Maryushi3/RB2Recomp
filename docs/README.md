@@ -29,6 +29,7 @@ Building the game, its configuration and how the SDK is modified: [development.m
 | [open-notes.md](open-notes.md): open notes for guitar and bass, strummed with no fret held | Read, judged and drawn (`src/open_notes.cpp`) |
 | [tap-notes.md](tap-notes.md): tap notes for guitar and bass, with purple ends | Read, judged and drawn (`src/open_notes.cpp`) |
 | [held-chords.md](held-chords.md): notes held under others, and chords whose notes have their own lengths | Read, judged and drawn (`src/open_notes.cpp`) |
+| [song-times.md](song-times.md): the songs' lengths in the list, and the time under the score | Drawn (`src/song_times.cpp`) |
 | [song-cache.md](song-cache.md): an edited song package keeps its old titles | The launcher clears the game's song cache, by a button or by itself (`recomp_launcher/dlc.cpp`) |
 | [highway.md](highway.md): the note highway's size, length and perspective, as in GH Warriors of Rock | The launcher's Mods > Highway (`src/highway.cpp`) |
 | [gameplay.md](gameplay.md): Mods > Gameplay: no strum limit, the hit window's presets, sustain leniency, infinite front-end, RB2's own margins | Options (`src/gameplay.cpp`) |

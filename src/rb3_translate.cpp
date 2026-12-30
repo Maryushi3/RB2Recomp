@@ -966,7 +966,9 @@ bool IsRb2Venue(const Track& track) {
   return cut;
 }
 
-constexpr std::string_view kTracks[] = {"PART DRUMS", "PART BASS", "PART GUITAR", "PART VOCALS", "EVENTS", "BEAT"};
+// MOVES: for the band on stage only (src/band_moves.cpp).
+constexpr std::string_view kTracks[] = {"PART DRUMS",  "PART BASS",  "PART GUITAR",  "PART VOCALS",  "EVENTS",
+                                        "MOVES DRUMS", "MOVES BASS", "MOVES GUITAR", "MOVES VOCALS", "BEAT"};
 
 }  // namespace
 
@@ -1033,7 +1035,7 @@ bool TranslateSong(const Song& song, std::span<const uint8_t> mid, std::span<con
   // The singer's weights: where the voice is, 60 a second.
   out.weights.assign(size_t(tempo.Seconds(std::max(end, last)) * 60.0) + 8, 0);
   for (const Track* t : kept) {
-    if (NameOf(*t) != "PART VOCALS") continue;
+    if (NameOf(*t) != "PART VOCALS" && NameOf(*t) != "MOVES VOCALS") continue;
     std::map<uint8_t, uint32_t> on;
     for (const Event& e : *t) {
       if (!e.On() && !e.Off()) continue;

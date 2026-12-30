@@ -9,7 +9,8 @@ have chords whose notes end one after the other.
 - **The look:** a held note has one gem and one tail to its end. Only the new notes come over it.
 - **The playing:** the new notes are judged by themselves: the fret of the held one may be down or not. Strums, hammer-ons
   and taps work as without it.
-- **Letting go early** ends that note alone, and its tail goes away. So does an overstrum, for all that are held.
+- **Letting go early** ends that note alone, and the rest of its tail goes dim, as any other sustain's. So does an
+  overstrum, for all that are held.
 - **The points:** each note's by its own length, up to where it is let go or the next note starts.
 
 ## In the chart

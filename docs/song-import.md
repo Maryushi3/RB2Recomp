@@ -61,16 +61,21 @@ A package's `import.tsv` says what became of each song.
   Rhythm guitar is the bass, and keys the guitar, of songs without one.
 - **Drums** with cymbals, for [pro drums](pro-drums.md), fills and solos. Five lanes become four. Second-pedal kicks are left
   out. One set of cymbal marks serves all levels: Expert's.
-- **Vocals** of .mid songs. A .chart's lyrics have no pitches and are left out. Harmonies are not played.
+- **Vocals** of .mid songs. A .chart's lyrics have no pitches, so they are
+  not for singing, but the singer on stage moves the lips to them. Harmonies are not played.
 - **The band's movements**, for charts that lack them (Rock Band's own have hidden notes for them): the drummer's strokes
   from the drum notes, hand by hand, the guitarists' left hands along the neck from the frets, the solo pose in solos, and
-  rest in breaks of more than four bars. The hands and pieces are chosen as they mostly are in official charts. Someone
-  without a part has nothing to follow. `anim_tempo` goes by the song's average tempo.
+  rest in breaks of more than four bars. The hands and pieces are chosen as they mostly are in official charts. `anim_tempo`
+  goes by the song's average tempo.
+- **Those without a part** (two in three songs lack one) play along on stage: the bassist a simpler line along the guitar,
+  or the guitarist along the bass, the drummer a plain beat. The singer mouths a .chart's lyrics, and with none plays the
+  tambourine and claps. This is in tracks of their own, `MOVES DRUMS`, `MOVES BASS`, `MOVES GUITAR` and `MOVES VOCALS`, that
+  only this port hands to the characters (`src/band_moves.cpp`): nothing of it is played, scored or listed as a part.
 - **The singer's lips**: the chart's own, from the track `LIPSYNC1`. Hardly any song has one, Rock Band keeps them in a file
   apart (`.milo`), so for the others they are made from the lyrics (`src/song_lips.cpp`). The mouth's poses come from the
   syllables' spelling, by rules for romanized Japanese, English and Polish. How the face moves (when a pose comes before
   its note, how poses overlap, how a phrase opens and closes the mouth, the brows and lids) is measured from the game's
-  own songs. Songs without a charted singer have none.
+  own songs. Songs without lyrics have none.
 - **Difficulties** (`diff_guitar`...). An instrument without one gets the song's (`diff_band`), which is all that Guitar Hero
   III's songs have; with neither it is the easiest.
 - **Sections**, the texts of the song, its picture, and a venue made as for [Rock Band 3's songs](dlc.md).

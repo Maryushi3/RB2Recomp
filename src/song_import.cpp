@@ -957,6 +957,146 @@ void WriteDrums(const Source& s, bool apart, Bytes& mid, PartInfo& info) {
   w.Append(mid);
 }
 
+// --- The band of a song without some of the parts ---
+// Nobody plays them, but their musicians are on stage: they get tracks of their own (MOVES ..., src/band_moves.cpp) that move
+// them with what there is.
+
+// A simpler line along another part, one note at a time, that goes on in quarters where that part rests.
+Part Along(const Source& s, const Part& other, bool bass) {
+  Part part;
+  const Clock clock(s);
+  Level& level = part.levels[kExpert];
+  double last_ms = -1000;
+  uint32_t end = 0;
+  int lane = 0;
+  const auto add = [&](uint32_t tick, uint32_t length) {
+    Gem gem;
+    gem.lanes = uint8_t(1 << lane);
+    gem.length = gem.lengths[size_t(lane)] = length;
+    level[tick] = gem;
+    last_ms = clock.Ms(tick);
+    end = tick + length;
+  };
+  for (const auto& [tick, gem] : Hardest(other)) {
+    while (!level.empty() && tick > end + 4 * s.resolution) add((end / s.resolution + 1) * s.resolution, s.resolution / 4);
+    if (clock.Ms(tick) - last_ms < 120) continue;
+    if (gem.lanes) {
+      lane = 0;
+      while (!(gem.lanes & 1 << lane)) ++lane;
+      if (bass) lane = std::min(lane, 3);
+    }
+    add(tick, std::max(gem.length, s.resolution / 8));
+  }
+  return part;
+}
+
+// A plain beat: the kick and the snare by turns, the hi-hat in eighths unless they are too fast, a crash every eight bars.
+Part Beat(const Source& s, uint32_t first, uint32_t last) {
+  Part part;
+  const Clock clock(s);
+  Level& level = part.levels[kExpert];
+  int bars = 0;
+  for (auto at = s.signatures.begin(); at != s.signatures.end() && at->first <= last; ++at) {
+    const auto next = std::next(at);
+    const uint32_t until = next == s.signatures.end() ? last + 1 : std::min(last + 1, next->first);
+    const uint32_t step = std::max(1u, (4 * s.resolution) >> std::clamp(at->second.second, 0, 5));
+    const int beats = std::max(1, at->second.first);
+    int n = 0;
+    for (uint32_t tick = at->first; tick < until; tick += step, ++n) {
+      const int beat = n % beats;
+      if (beat == 0) ++bars;
+      if (tick < first) continue;
+      const double ms = clock.Ms(tick + step) - clock.Ms(tick);
+      const int half = ms < 270 ? 2 : 1;  // half time when it is fast
+      const bool crash = beat == 0 && (bars % 8 == 1 || level.empty());
+      Gem gem;
+      if (beat % (2 * half) == 0) gem.lanes |= 1;
+      if (beat % (2 * half) == half) gem.lanes |= 2;
+      if (crash || beat % half == 0) gem.lanes |= crash ? 16 : 4;
+      gem.cymbals = gem.lanes & 20;
+      if (gem.lanes) level[tick] = gem;
+      if (ms < 400 || step < 2) continue;
+      Gem hat;
+      hat.lanes = hat.cymbals = 4;
+      level[tick + step / 2] = hat;
+    }
+  }
+  return part;
+}
+
+void WriteStrings(const Source& s, std::string_view name, const Part& part, bool bass, Bytes& mid) {
+  Writer w(name, s.resolution);
+  const Level& level = Hardest(part);
+  for (auto at = level.begin(); at != level.end(); ++at) {
+    const auto next = std::next(at);
+    uint32_t to = at->first + std::max(1u, at->second.length);
+    if (next != level.end()) to = std::min(to, next->first);
+    for (int lane = 0; lane < 5; ++lane) {
+      if (at->second.lanes & 1 << lane) w.Notes(uint8_t(96 + lane), {at->first, to});
+    }
+  }
+  WriteCommon(s, part, w, HandMoves(s, part, bass), false);
+  w.Append(mid);
+}
+
+// The lyrics in the song's events, "lyric U-" between "phrase_start" and "phrase_end": words with a time and no pitch.
+struct Word {
+  Range range;
+  std::string text;
+};
+std::vector<Word> WordsOf(const Source& s) {
+  std::vector<Word> words;
+  std::vector<Text> events = s.events;
+  std::stable_sort(events.begin(), events.end(), [](const Text& a, const Text& b) { return a.tick < b.tick; });
+  bool open = false;  // the last word goes on
+  for (const Text& e : events) {
+    const bool lyric = e.text.starts_with("lyric ");
+    if (!lyric && e.text != "phrase_start" && e.text != "phrase_end") continue;
+    if (open) words.back().range.to = std::clamp(e.tick, words.back().range.from + 1, words.back().range.from + 8 * s.resolution);
+    open = false;
+    if (!lyric) continue;
+    std::string text = WithoutMarkup(std::string_view(e.text).substr(6));
+    if (text.empty()) continue;
+    if (text.ends_with('=')) text.back() = '-';
+    words.push_back({{e.tick, e.tick + s.resolution}, std::move(text)});
+    open = true;
+  }
+  return words;
+}
+
+// The singer of a song that is not to be sung: sings the words there are, with none plays the tambourine and claps.
+void WriteSinger(const Source& s, const std::vector<Word>& words, uint32_t first, uint32_t last, Bytes& mid) {
+  Writer w("MOVES VOCALS", s.resolution);
+  if (words.empty()) {
+    w.Say(w.At(first), "[play]");
+    const uint32_t bar = 4 * s.resolution;
+    std::string_view playing;
+    for (uint32_t tick = first, n = 0; tick < last; tick += 8 * bar, ++n) {
+      const std::string_view now = n % 3 == 2 ? "clap" : "tambourine";
+      if (now == playing) continue;
+      if (!playing.empty()) w.Say(w.At(tick), "[" + std::string(playing) + "_end]");
+      w.Say(w.At(tick) + 1, "[" + std::string(now) + "_start]");
+      playing = now;
+    }
+    if (!playing.empty()) w.Say(w.At(last) + 2, "[" + std::string(playing) + "_end]");
+    w.Say(w.At(last) + kDivision, "[idle]");
+  } else {
+    uint32_t end = 0;
+    for (size_t i = 0; i < words.size(); ++i) {
+      const Range& range = words[i].range;
+      if (i == 0 || range.from > end + 16 * s.resolution) {
+        if (i != 0) w.Say(w.At(end) + kDivision, "[idle]");
+        const uint32_t at = w.At(range.from);
+        w.Say(at > 2 * kDivision ? at - 2 * kDivision : 0, "[play]");
+      }
+      w.Notes(60, range);
+      end = range.to;
+    }
+    w.Say(w.At(end) + 2 * kDivision, "[idle]");
+  }
+  w.Append(mid);
+}
+
 // A syllable as the game reads it: its marks for spoken ones (# and ^) come last, after the hyphen, and it knows no tie
 // (U+00A7 in Rock Band 3's lyrics) between two words sung as one.
 std::string Syllable(std::string_view s) {
@@ -1137,7 +1277,31 @@ Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& setti
   }
 
   const Clock clock(s);
-  if (out.parts.contains("vocals")) out.sung = Syllables(s, clock);
+  if (!out.parts.contains("drum")) {
+    Source made = s;
+    made.drums = Beat(s, first, last);
+    made.pro = true;
+    Writer w("MOVES DRUMS", s.resolution);
+    WriteCommon(made, made.drums, w, DrummerMoves(made), false);
+    w.Append(tracks);
+    ++count;
+  }
+  const bool guitar = out.parts.contains("guitar"), bass = out.parts.contains("bass");
+  if (!guitar || !bass) {
+    const Part& leads = guitar ? s.guitar : bass ? s.bass : s.drums;
+    const Part along = Along(s, leads.Empty() ? Beat(s, first, last) : leads, !bass);
+    if (!bass) WriteStrings(s, "MOVES BASS", along, true, tracks), ++count;
+    if (!guitar) WriteStrings(s, "MOVES GUITAR", along, false, tracks), ++count;
+  }
+  if (out.parts.contains("vocals")) {
+    out.sung = Syllables(s, clock);
+  } else {
+    const std::vector<Word> words = WordsOf(s);
+    for (const Word& word : words) out.sung.push_back({clock.Ms(word.range.from), clock.Ms(word.range.to), 60, word.text});
+    if (!words.empty()) out.remarks.push_back("lip sync from " + std::to_string(words.size()) + " lyrics without notes");
+    WriteSinger(s, words, first, last, tracks);
+    ++count;
+  }
   out.face = FaceKeys(s, clock);
   Writer events("EVENTS", s.resolution), beat("BEAT", s.resolution);
   // The end: the chart's own, else the audio's, but after the last note.
