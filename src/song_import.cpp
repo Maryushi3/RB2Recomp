@@ -820,8 +820,9 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
   Writer w(name, s.resolution);
   bool opens = false;
   std::set<uint32_t> taps;
-  // Whether notes have lengths of their own, which src/open_notes.cpp gives a chord's: so a note held on while others
-  // start is written as chords, one after the other, of it and those.
+  // Whether notes have lengths of their own, which src/open_notes.cpp gives a chord's. A note held on while others start is
+  // written in pieces, one with each of them, and each starts at the tick where the one before ends: that says it is held on
+  // and not played again. So any other note ends a tick before the next one at the latest.
   bool own_lengths = false;
   for (int l = 0; l < 4; ++l) {
     const uint8_t base = uint8_t(60 + l * 12);
@@ -885,7 +886,11 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
         // A note without a sustain ends before the ones with one.
         const uint32_t shortest = uneven ? std::max(1u, std::min(kShort, std::min(longest, room) / 2)) : std::min(kShort, room);
         for (size_t lane = 0; lane < lengths.size(); ++lane) {
-          if (lanes & 1 << lane) w.Note(uint8_t(base + lane), start, std::max(std::min(lengths[lane], room), shortest));
+          if (!(lanes & 1 << lane)) continue;
+          const bool goes_on = next != part.levels[l].end() && !(next->second.open && !next->second.lanes) &&
+                               !(next->second.lanes & 1 << lane) && held[lane] > start + room + kShort;
+          w.Note(uint8_t(base + lane), start,
+                 goes_on ? room : std::max(1u, std::min(std::max(lengths[lane], shortest), room - 1)));
         }
         own_lengths |= uneven || lanes != gem.lanes;
         if (l == kExpert) {

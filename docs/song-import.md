@@ -16,8 +16,8 @@ those left out of the package.
 - **Guitar, bass** with all levels, open notes, sustains, Overdrive and solos. Which notes are hammered is worked out by the
   source's rules (Clone Hero's gap for .chart, `hopo_frequency` or a third of a beat for .mid, forced notes, taps) and
   written down for each note of Hard and Expert; the game has no such marks for Easy and Medium. Taps stay taps
-  ([tap-notes.md](tap-notes.md)). A note held while others start becomes chords of it and those, one after the other, each
-  note with its own length ([held-chords.md](held-chords.md)).
+  ([tap-notes.md](tap-notes.md)). A note held while others start stays one
+  note, with the others played over it ([held-chords.md](held-chords.md)).
   Rhythm guitar is the bass, and keys the guitar, of songs without one.
 - **Drums** with cymbals, for [pro drums](pro-drums.md), fills and solos. Five lanes become four. Second-pedal kicks are left
   out. One set of cymbal marks serves all levels: Expert's.

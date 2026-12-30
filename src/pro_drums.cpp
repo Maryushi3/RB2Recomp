@@ -771,11 +771,13 @@ REX_HOOK_RAW(sub_82A208A8) {
 // The smasher of a lane (r4).
 REX_HOOK_RAW(sub_82A203D8) {
   if (t_shown) t_shown->lane = ctx.r4.s32;
+  rb2::NoteSmasher(ctx.r4.s32);
   __imp__sub_82A203D8(ctx, base);
 }
 
 // A smasher (r3) is told what happened to it (r4, a Symbol).
 REX_HOOK_RAW(sub_82A23338) {
+  if (rb2::SkipSmasher(base, ctx.r4.u32)) return;
   if (t_shown && IsCymbal(base, CurrentSong(base), t_shown->track, int32_t(t_shown->tick), t_shown->lane)) {
     const std::string_view what = Text(base, ctx.r4.u32);
     const bool bonus = what == "hit_bonus";

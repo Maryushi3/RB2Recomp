@@ -261,11 +261,14 @@ void RB2StrumLeniencyHook(PPCRegister& f0) {
 // 0x8269C4BC (a wrong fret inside a HOPO's window): true skips the hammer-on lock.
 bool RB2HammerLockHook() { return !Get().anti_ghosting; }
 
+double rb2::SustainLeniency() { return double(std::max(0, int(Get().sustain_leniency))); }
+
 // 0x8268A858 (an overstrum, r31 the watcher): true skips the end of the sustain, for guitar and bass.
 bool RB2OverstrumSustainHook(PPCRegister& r31) {
-  if (!Get().overstrum_keeps_sustain) return false;
   const uint8_t* base = GuestBase();
-  return base && Load32(base, r31.u32) == kGuitarWatcherVtable;
+  if (!base || Load32(base, r31.u32) != kGuitarWatcherVtable) return false;
+  if (!Get().overstrum_keeps_sustain) rb2::DropHeldNotes(base, r31.u32);
+  return Get().overstrum_keeps_sustain;
 }
 
 // 0x82674D5C (IsHopo, the song's notes being built): r3 = $chord_hopos.
@@ -275,9 +278,10 @@ void RB2ChordHoposHook(PPCRegister& r3) {
 
 // 0x8269C22C (FretButtonUp, a fret of the sustained gem let go): true skips the drop, which waits for the leniency.
 bool RB2SustainReleaseHook(PPCRegister& r31, PPCRegister& r11) {
-  // An open note is held without a fret, and a chord whose notes have lengths of their own by its longest ones.
+  // An open note is held without a fret, and uneven notes end one by one.
   if (const uint8_t* base = GuestBase()) {
-    const uint32_t frets = rb2::SustainFrets(base, GemAddress(base, r31.u32, r11.s32));
+    const uint32_t gem = GemAddress(base, r31.u32, r11.s32), frets = rb2::SustainFrets(base, gem);
+    if (rb2::OwnSustain(base, gem)) return true;
     if ((frets & ~Load32(base, r31.u32 + kWatcherFretsHeld)) == 0) return true;
   }
   if (Get().sustain_leniency <= 0) return false;
@@ -300,6 +304,7 @@ REX_HOOK_RAW(sub_8269BCB0) {
   rb2::NoteOpenNotesPoll(now);
   rb2::NoteGuitarPoll(now);  // a song runs (src/controller_layout.cpp)
   __imp__sub_8269BCB0(ctx, base);
+  rb2::PollHeldNotes(ctx, base, watcher);
   const Options& options = Get();
 
   if (options.sustain_leniency > 0) {
@@ -321,7 +326,7 @@ REX_HOOK_RAW(sub_8269BCB0) {
   }
 
   if (options.infinite_front_end) {
-    const uint32_t held = Load32(base, watcher + kWatcherFretsHeld);
+    uint32_t held = Load32(base, watcher + kWatcherFretsHeld);
     if (held > 0xFF || !base[watcher + kWatcherEnabled] || !base[watcher + kWatcherActive] ||
         base[watcher + kWatcherCheating]) {
       return;
@@ -335,6 +340,7 @@ REX_HOOK_RAW(sub_8269BCB0) {
     if (!(base[address + kGemFlags] & kGemHopo)) return;
     const uint32_t mask = base[address + kGemMask];
     const bool open = rb2::OpenGem(base, address);
+    held = rb2::JudgedFrets(base, watcher, address);
     if ((held == 0) != open) return;
     const int32_t highest = open ? 0 : 31 - std::countl_zero(held);
     const bool matches = open || (std::popcount(mask) == 1 ? mask == (1u << highest) : held == mask);
