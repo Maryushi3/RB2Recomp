@@ -67,8 +67,10 @@ A package's `import.tsv` says what became of each song.
   rest in breaks of more than four bars. The hands and pieces are chosen as they mostly are in official charts. Someone
   without a part has nothing to follow. `anim_tempo` goes by the song's average tempo.
 - **The singer's lips**: the chart's own, from the track `LIPSYNC1`. Hardly any song has one, Rock Band keeps them in a file
-  apart (`.milo`), so for the others they are made from the lyrics (`src/song_lips.cpp`). The mouth's poses come from the syllables' spelling, by rules for romanized Japanese, English and
-  Polish, at the times of their notes. Songs without a charted singer have none.
+  apart (`.milo`), so for the others they are made from the lyrics (`src/song_lips.cpp`). The mouth's poses come from the
+  syllables' spelling, by rules for romanized Japanese, English and Polish. How the face moves (when a pose comes before
+  its note, how poses overlap, how a phrase opens and closes the mouth, the brows and lids) is measured from the game's
+  own songs. Songs without a charted singer have none.
 - **Difficulties** (`diff_guitar`...). An instrument without one gets the song's (`diff_band`), which is all that Guitar Hero
   III's songs have; with neither it is the easiest.
 - **Sections**, the texts of the song, its picture, and a venue made as for [Rock Band 3's songs](dlc.md).

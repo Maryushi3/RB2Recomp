@@ -2,8 +2,12 @@
 //
 // The game's faces know poses named by a word that has the sound (Bump: b, m, p; Oat: oh), each in a low and a high
 // form. A CharLipSync tells for 30 frames a second the poses' weights, of a frame only those that changed. The sounds
-// come from the syllables' spelling, by rules that fit romanized Japanese, English and Polish well enough for a mouth
-// seen from the crowd; when each is made comes from the syllable's note.
+// come from the syllables' spelling, by rules for romanized Japanese, English and Polish.
+//
+// How a face moves is measured from the 84 songs of the game's disc, which have theirs made by hand: the mouth runs ahead
+// of the voice, a consonant has its pose 115 ms before the note and the vowel at its start; it opens a third of a second
+// before a phrase and closes as slowly after it, but not in gaps of less than half a second; a pose is four parts low and one part
+// high, however high the note; brows and lids move with the phrases.
 
 #include "song_import.h"
 
@@ -18,10 +22,13 @@
 namespace rb2::import {
 namespace {
 
-enum Viseme : uint8_t { kBump, kCage, kChurch, kEat, kFave, kIf, kNew, kOat, kOx, kRoar, kSize, kThough, kTold, kWet, kMouths };
-constexpr const char* kNames[] = {"Bump", "Cage", "Church", "Eat",  "Fave",   "If",   "New",
+enum Viseme : uint8_t { kBump, kCage, kChurch, kEarth, kEat, kFave, kIf, kNew, kOat, kOx, kRoar, kSize, kThough, kTold, kWet, kMouths };
+constexpr const char* kNames[] = {"Bump", "Cage", "Church", "Earth", "Eat",  "Fave", "If", "New",
                                   "Oat",  "Ox",   "Roar",   "Size", "Though", "Told", "Wet"};
-constexpr size_t kBlink = kMouths * 2, kBrows = kBlink + 1, kAll = kBlink + 2;  // the low forms, the high ones, the eyes
+// After the mouth's low forms and the high ones, the eyes and brows.
+enum Look : uint8_t { kBlink, kSquint, kBrowDown, kBrowPouty, kBrowAggressive, kBrowUp, kBrowDramatic, kLooks };
+constexpr const char* kLookNames[] = {"Blink", "Squint", "Brow_down", "Brow_pouty", "Brow_aggressive", "Brow_up", "Brow_dramatic"};
+constexpr size_t kEyes = kMouths * 2, kAll = kEyes + kLooks;
 
 using Mouth = std::array<float, kMouths>;
 constexpr double kFrame = 1000.0 / 30;
@@ -31,8 +38,9 @@ Mouth Pose(std::initializer_list<std::pair<Viseme, float>> parts) {
   for (const auto& [viseme, weight] : parts) m[viseme] = weight;
   return m;
 }
-const Mouth kAh = Pose({{kOx, 0.95f}, {kEat, 0.25f}}), kEh = Pose({{kCage, 0.8f}, {kIf, 0.2f}}), kEe = Pose({{kEat, 0.9f}}),
-            kOh = Pose({{kOat, 0.65f}, {kWet, 0.6f}}), kOo = Pose({{kWet, 0.95f}}), kUh = Pose({{kIf, 0.9f}});
+const Mouth kAh = Pose({{kOx, 0.95f}}), kEh = Pose({{kIf, 0.75f}, {kEarth, 0.3f}}), kEe = Pose({{kEat, 0.85f}, {kIf, 0.25f}}),
+            kOh = Pose({{kOat, 0.5f}, {kWet, 0.45f}, {kOx, 0.15f}}), kOo = Pose({{kWet, 0.55f}, {kOat, 0.45f}}),
+            kUh = Pose({{kIf, 0.8f}, {kOx, 0.15f}});
 
 struct Sounds {
   std::vector<Mouth> before, vowel, after;
@@ -71,29 +79,29 @@ bool Vowel(char c) { return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c ==
 void Consonants(std::string_view s, std::vector<Mouth>& out) {
   static constexpr std::pair<std::string_view, Viseme> kPairs[] = {
       {"sch", kChurch}, {"tch", kChurch}, {"sh", kChurch}, {"ch", kChurch}, {"sz", kChurch}, {"cz", kChurch},
-      {"rz", kChurch},  {"th", kThough},  {"ph", kFave},   {"wh", kWet},    {"ck", kIf},     {"ng", kIf}};
+      {"rz", kChurch},  {"th", kThough},  {"ph", kFave},   {"wh", kWet},    {"ck", kCage},   {"ng", kNew}};
   const auto add = [&](Viseme viseme, float weight) {
-    const Mouth pose = Pose({{viseme, weight}});
+    const Mouth pose = viseme == kCage ? Pose({{kCage, weight}, {kIf, 0.35f}}) : Pose({{viseme, weight}});
     if (out.empty() || out.back() != pose) out.push_back(pose);
   };
   while (!s.empty()) {
     const auto two = std::find_if(std::begin(kPairs), std::end(kPairs), [&](const auto& p) { return s.starts_with(p.first); });
     if (two != std::end(kPairs)) {
-      add(two->second, two->second == kIf ? 0.4f : 0.9f);
+      add(two->second, two->second == kCage ? 0.5f : 0.8f);
       s.remove_prefix(two->first.size());
       continue;
     }
     switch (s.front()) {
       case 'b': case 'm': case 'p': add(kBump, 1.0f); break;
       case 'f': case 'v': add(kFave, 0.9f); break;
-      case 'w': add(kWet, 0.8f); break;
-      case 's': case 'z': case 'c': case 'x': add(kSize, 0.85f); break;
+      case 'w': add(kWet, 0.9f); break;
+      case 's': case 'z': case 'c': case 'x': add(kSize, 0.8f); break;
       case 'j': add(kChurch, 0.8f); break;
-      case 'd': case 'l': case 't': add(kTold, 0.9f); break;
-      case 'n': add(kNew, 0.8f); break;
-      case 'r': add(kRoar, 0.75f); break;
+      case 'd': case 'l': case 't': add(kTold, 0.8f); break;
+      case 'n': add(kNew, 0.7f); break;
+      case 'r': add(kRoar, 0.85f); break;
       case 'y': add(kEat, 0.6f); break;
-      case 'g': case 'k': case 'q': add(kIf, 0.4f); break;
+      case 'g': case 'k': case 'q': add(kCage, 0.5f); break;
       default: break;  // h: the vowel's own
     }
     s.remove_prefix(1);
@@ -101,46 +109,87 @@ void Consonants(std::string_view s, std::vector<Mouth>& out) {
   if (out.size() > 2) out.erase(out.begin() + 1, out.end() - 1);  // no mouth makes more of them in time
 }
 
-// The vowel's letters and what comes after them, `last` being the syllable's end.
+enum class Language { kEnglish, kJapanese, kPolish };
+
+// Japanese and Polish vowels, which are spoken as they are written; at most the last two of them.
+std::vector<Mouth> PlainVowels(std::string_view v, Language language) {
+  std::vector<Mouth> out;
+  if (language == Language::kJapanese && v == "ou") return {kOh};
+  for (const char c : v) {
+    const Mouth& mouth = c == 'a' ? kAh : c == 'e' ? kEh : c == 'i' ? kEe : c == 'o' ? kOh : c == 'y' ? kUh : kOo;
+    if (out.empty() || out.back() != mouth) out.push_back(mouth);
+  }
+  if (out.size() > 2) out.erase(out.begin(), out.end() - 2);
+  return out;
+}
+
+// English: the vowel's letters and what comes after them, `last` being the syllable's end.
 std::vector<Mouth> Vowels(std::string_view v, std::string_view after, bool long_by_e) {
   if (v == "y") return {after.empty() ? kEe : kUh};
   static const std::pair<std::string_view, std::vector<Mouth>> kGroups[] = {
       {"ee", {kEe}},      {"ea", {kEe}},      {"ie", {kEe}},      {"ii", {kEe}},      {"oo", {kOo}},      {"uu", {kOo}},
       {"ai", {kAh, kEe}}, {"ay", {kAh, kEe}}, {"ei", {kEh, kEe}}, {"ey", {kEh, kEe}}, {"oi", {kOh, kEe}}, {"oy", {kOh, kEe}},
-      {"ou", {kOh, kOo}}, {"ow", {kAh, kOo}}, {"au", {kAh, kOo}}, {"aw", {kAh}},      {"ue", {kOo}},      {"ew", {kOo}},
+      {"ou", {kAh, kOh}}, {"ow", {kAh, kOo}}, {"au", {kAh, kOo}}, {"aw", {kAh}},      {"ue", {kOo}},      {"ew", {kOo}},
       {"oa", {kOh}},      {"ia", {kEe, kAh}}, {"io", {kEe, kOh}}, {"iu", {kEe, kOo}}, {"ae", {kAh, kEh}}, {"ao", {kAh, kOh}},
       {"ui", {kOo, kEe}}, {"oe", {kOh, kEh}}, {"ua", {kOo, kAh}}, {"uo", {kOo, kOh}}, {"eo", {kEh, kOh}}, {"eu", {kEh, kOo}}};
   if (v == "i" && after.starts_with("gh")) return {kAh, kEe};
   for (const auto& [letters, mouths] : kGroups) {
     if (v.starts_with(letters)) return mouths;
   }
-  const bool closed = !after.empty() && !after.starts_with('n');
+  const bool closed = !after.empty();
   switch (v.empty() ? ' ' : v.front()) {
     case 'a': return long_by_e ? std::vector<Mouth>{kEh, kEe} : std::vector<Mouth>{kAh};
     case 'e': return {kEh};
     case 'i': return long_by_e ? std::vector<Mouth>{kAh, kEe} : std::vector<Mouth>{closed ? kUh : kEe};
-    case 'o': return {kOh};
+    case 'o': return closed ? std::vector<Mouth>{kAh} : std::vector<Mouth>{kAh, kOh};
     case 'u': return {closed && !long_by_e ? kUh : kOo};
     default: return {kUh};
   }
 }
 
-Sounds SoundsOf(std::string_view syllable) {
+// One of Japanese's syllables: ka, shi, tsu, ryo, n, wo.
+bool Romaji(std::string_view s) {
+  static constexpr std::string_view kStarts[] = {"",  "k", "g",  "s",  "z",  "t",  "d",  "n",  "h",  "b",  "p",  "m",  "y", "r", "w",
+                                                 "j", "f", "sh", "ch", "ts", "ky", "gy", "ny", "hy", "by", "py", "my", "ry"};
+  if (s.size() > 1 && s.ends_with('n')) s.remove_suffix(1);
+  if (s == "n") return true;
+  size_t from = 0;
+  while (from < s.size() && !Vowel(s[from])) ++from;
+  if (from == s.size() || s.size() - from > 2) return false;
+  for (const char c : s.substr(from)) {
+    if (!Vowel(c)) return false;
+  }
+  return std::find(std::begin(kStarts), std::end(kStarts), s.substr(0, from)) != std::end(kStarts);
+}
+
+// Whether the lyrics have Polish's own letters.
+bool Polish(const std::vector<Sung>& sung) {
+  size_t found = 0;
+  for (const Sung& s : sung) {
+    for (const std::string_view letter : {"ą", "ę", "ł", "ś", "ć", "ż", "ź", "ń"}) found += s.text.find(letter) != std::string::npos;
+  }
+  return found > 2;
+}
+
+Sounds SoundsOf(std::string_view syllable, Language language) {
   static constexpr std::pair<std::string_view, std::string_view> kWords[] = {  // what the rules get wrong most often
-      {"the", "tha"}, {"my", "mai"},   {"by", "bai"},   {"why", "wai"},  {"fly", "flai"}, {"cry", "krai"}, {"try", "trai"},
-      {"sky", "skai"}, {"eye", "ai"},  {"bye", "bai"},  {"die", "dai"},  {"lie", "lai"},  {"tie", "tai"},  {"im", "aim"},
-      {"love", "lav"}, {"come", "kam"}, {"some", "sam"}, {"one", "wan"}, {"done", "dan"}, {"two", "tuu"},  {"to", "tuu"},
-      {"do", "duu"},   {"you", "yuu"}, {"who", "huu"},  {"through", "thruu"}, {"are", "ar"}, {"was", "waz"}, {"what", "wat"},
-      {"of", "av"},    {"she", "shii"}, {"he", "hii"},  {"we", "wii"},   {"be", "bii"},   {"your", "yor"}, {"yeah", "yea"},
-      {"know", "noo"}, {"day", "dei"}, {"way", "wei"},  {"say", "sei"},  {"they", "thei"}, {"have", "hav"}, {"give", "giv"},
-      {"live", "liv"}, {"i", "ai"},    {"tion", "shan"}, {"ing", "ing"}, {"woah", "woa"}, {"whoa", "woa"}};
+      {"the", "thuh"}, {"my", "mai"},   {"by", "bai"},   {"why", "wai"},  {"fly", "flai"}, {"cry", "krai"}, {"try", "trai"},
+      {"sky", "skai"}, {"eye", "ai"},   {"bye", "bai"},  {"die", "dai"},  {"lie", "lai"},  {"tie", "tai"},  {"im", "aim"},
+      {"love", "luv"}, {"come", "kum"}, {"some", "sum"}, {"one", "wun"},  {"done", "dun"}, {"two", "tuu"},  {"to", "tuu"},
+      {"do", "duu"},   {"you", "yuu"},  {"who", "huu"},  {"through", "thruu"}, {"are", "ar"}, {"was", "wuz"}, {"what", "wut"},
+      {"of", "uv"},    {"she", "shii"}, {"he", "hii"},   {"we", "wii"},   {"be", "bii"},   {"me", "mii"},   {"your", "yor"},
+      {"yeah", "yea"}, {"day", "dei"},  {"way", "wei"},  {"say", "sei"},  {"they", "thei"}, {"have", "hev"},
+      {"give", "giv"}, {"live", "liv"}, {"i", "ai"},     {"tion", "shun"}, {"a", "uh"},    {"and", "end"},  {"that", "thet"},
+      {"can", "ken"},  {"back", "bek"}, {"man", "men"},  {"hand", "hend"}, {"last", "lest"}, {"at", "et"},  {"as", "ez"},
+      {"had", "hed"},  {"bad", "bed"},  {"now", "nau"},  {"down", "daun"}, {"how", "hau"}, {"out", "aut"},  {"all", "ol"},
+      {"know", "nou"}, {"go", "gou"},   {"no", "nou"},   {"so", "sou"},   {"night", "nait"}, {"right", "rait"}, {"youre", "yor"},
+      {"woah", "wou"}, {"whoa", "wou"}, {"oh", "ou"},    {"were", "wur"}, {"there", "ther"}, {"where", "wer"}, {"been", "bin"}};
   std::string s = Plain(syllable);
-  bool english = false;
+  const bool english = language == Language::kEnglish;
+  bool known = false;
   for (const auto& [word, sound] : kWords) {
     if (s != word) continue;
-    // Japanese has these too, as parts of words: there a hyphen follows or the vowel is the letter's.
-    english = !syllable.ends_with('-') || s.size() > 2;
-    if (english) s = sound;
+    if (english && (!syllable.ends_with('-') || s.size() > 2)) s = sound, known = true;
     break;
   }
   Sounds out;
@@ -154,10 +203,10 @@ Sounds SoundsOf(std::string_view syllable) {
   while (to < s.size() && (Vowel(s[to]) || ((s[to] == 'y' || s[to] == 'w') && (to + 1 == s.size() || !Vowel(s[to + 1]))))) ++to;
   const std::string_view text = s, vowel = text.substr(from, to - from);
   std::string_view after = text.substr(to);
-  const bool long_by_e = !english && after.size() == 2 && after[1] == 'e' && !Vowel(after[0]);  // make, time
+  const bool long_by_e = english && !known && after.size() == 2 && after[1] == 'e' && !Vowel(after[0]);  // make, time
   if (after.size() > 1 && after.ends_with('e')) after.remove_suffix(1);
   Consonants(text.substr(0, from), out.before);
-  out.vowel = Vowels(vowel, after, long_by_e);
+  out.vowel = english ? Vowels(vowel, after, long_by_e) : PlainVowels(vowel, language);
   if (after != "h") Consonants(after, out.after);
   return out;
 }
@@ -169,37 +218,118 @@ struct Key {
 
 // The mouth's keys for all syllables, in order; between two it changes evenly, slower at both ends.
 std::vector<Key> Keys(const std::vector<Sung>& sung) {
-  constexpr double kConsonant = 75, kOpen = 60, kClose = 130;
+  constexpr double kLead = 115, kStep = 75, kOpening = 330, kClosing = 330, kStaysOpen = 540;
+  std::vector<bool> romaji;
+  for (const Sung& s : sung) romaji.push_back(Romaji(Plain(s.text)));
+  const bool polish = Polish(sung);
+  std::vector<Sounds> sounds;
+  for (size_t i = 0; i < sung.size(); ++i) {
+    const size_t from = i < 6 ? 0 : i - 6, to = std::min(sung.size(), i + 7);
+    const auto count = std::count(romaji.begin() + ptrdiff_t(from), romaji.begin() + ptrdiff_t(to), true);
+    const bool japanese = romaji[i] && size_t(count) * 5 >= (to - from) * 4;
+    sounds.push_back(SoundsOf(sung[i].text, polish ? Language::kPolish : japanese ? Language::kJapanese : Language::kEnglish));
+  }
+  // How long before its note a syllable's last consonant is, and the first: sooner when the one before is short.
+  const auto lead = [&](size_t i) {
+    return i == 0 ? kLead : std::clamp((sung[i].from - sung[i - 1].from) * 0.6, 40.0, kLead);
+  };
+  const auto starts = [&](size_t i) {
+    const double count = double(sounds[i].before.size());
+    return sung[i].from - (count > 0 ? lead(i) + (count - 1) * std::min(kStep, lead(i) * 0.5) : 0);
+  };
+
   std::vector<Key> keys{{0, {}}};
   const auto add = [&](double ms, const Mouth& mouth) { keys.push_back({std::max(ms, keys.back().ms + 1), mouth}); };
+  const auto scaled = [](Mouth m, float by) {
+    for (float& weight : m) weight *= by;
+    return m;
+  };
   for (size_t i = 0; i < sung.size(); ++i) {
     const Sung& now = sung[i];
-    const double length = std::max(60.0, now.to - now.from);
-    const Sounds sounds = SoundsOf(now.text);
-    // The consonants before the vowel are over soon after the note starts.
-    const double before = std::min(kConsonant, length * 0.4);
-    double at = now.from + before * 0.4 - before * double(sounds.before.size());
-    if (keys.back().ms < at - kOpen && !(i > 0 && now.from - sung[i - 1].to < kClose)) add(at - kOpen, {});
-    for (const Mouth& mouth : sounds.before) add(at, mouth), at += before;
-    const double end = now.from + length, after = std::min(kConsonant, length * 0.25);
-    const double last = std::max(at, end - after * double(sounds.after.size()));
-    const size_t count = sounds.vowel.size();
-    for (size_t n = 0; n < count; ++n) {
-      // The first of two sounds takes most of the time.
-      const double start = n == 0 ? at + 20 : last - (last - at) * 0.3, stop = n + 1 < count ? last - (last - at) * 0.45 : last;
-      add(start, sounds.vowel[n]);
-      if (stop - start > 150) {
-        Mouth held = sounds.vowel[n];
-        for (float& weight : held) weight *= stop - start > 500 ? 0.75f : 0.9f;
-        add(stop, held);
-      }
+    const Sounds& sound = sounds[i];
+    const bool opens = i == 0 || now.from - sung[i - 1].to >= kStaysOpen;
+    const bool closes = i + 1 == sung.size() || sung[i + 1].from - now.to >= kStaysOpen;
+    if (opens) add(now.from - kOpening, {});
+    double at = starts(i);
+    for (const Mouth& mouth : sound.before) add(at, mouth), at += std::min(kStep, lead(i) * 0.5);
+
+    // The vowel, from a little before the note to the consonants after it, which come before the next syllable's.
+    const double step = std::min(kStep, (now.to - now.from) * 0.3), after = double(sound.after.size());
+    double end = std::max(now.from + 40, now.to - 35);
+    if (!closes) end = std::max(now.from + 20, std::min(end, starts(i + 1) - (sounds[i + 1].before.empty() ? 130 : 115)));
+    const double last = after > 0 ? end - (after - 1) * step : end;
+    const double from = now.from - 10, change = after > 0 ? std::min(700.0, (last - from) * 0.6) : 0, to = std::max(from + 5, last - change);
+    const size_t count = sound.vowel.size();
+    if (count > 1) {
+      // The first of two sounds is short, the second is held.
+      add(from - 15, sound.vowel[0]);
+      const double second = from + std::min(500.0, (to - from) * 0.6);
+      for (size_t n = 1; n < count; ++n) add(second, sound.vowel[n]);
+      if (to - second > 80) add(to, scaled(sound.vowel[count - 1], 0.93f));
+    } else if (count == 1) {
+      add(from, sound.vowel[0]);
+      if (to - from > 80) add(to, scaled(sound.vowel[0], 0.93f));
     }
-    at = last + after * 0.5;
-    for (const Mouth& mouth : sounds.after) add(at, mouth), at += after;
-    const bool goes_on = i + 1 < sung.size() && sung[i + 1].from - now.to < kClose;
-    if (!goes_on) add(std::max(end, keys.back().ms) + kClose, {});
+    at = last;
+    for (const Mouth& mouth : sound.after) add(at, mouth), at += step;
+    if (closes) add(std::max(now.to, keys.back().ms) + kClosing, {});
   }
   return keys;
+}
+
+// What the eyes and brows do: up to 255.
+std::vector<std::array<uint8_t, kLooks>> Looks(const std::vector<Sung>& sung, size_t frames) {
+  std::vector<std::array<uint8_t, kLooks>> face(frames);
+  uint32_t state = uint32_t(sung.size()) * 2654435761u + uint32_t(sung[0].from);
+  const auto random = [&](double low, double high) {
+    state = state * 1664525u + 1013904223u;
+    return low + (high - low) * double(state >> 16) / 65536;
+  };
+  // While singing one or two brows are up, and change every few seconds, with a syllable.
+  std::array<double, kLooks> goal{}, value{};
+  goal[kSquint] = value[kSquint] = random(35, 75);
+  size_t next = 0;
+  double changes = 0, shut_until = -1;
+  for (size_t f = 0; f < frames; ++f) {
+    const double ms = double(f) * kFrame;
+    bool starts = false;
+    while (next < sung.size() && sung[next].from - 250 <= ms) starts = true, ++next;
+    if (starts && ms >= changes) {
+      for (size_t l = kBrowDown; l < kLooks; ++l) goal[l] = 0;
+      const double strong = random(100, 210), kind = random(0, 1);
+      if (kind < 0.45) {
+        goal[kBrowDown] = strong, goal[kBrowPouty] = strong * random(0.7, 1);
+      } else if (kind < 0.65) {
+        goal[kBrowAggressive] = strong * 0.8, goal[kBrowDown] = strong * 0.6;
+      } else if (kind < 0.8) {
+        goal[kBrowPouty] = strong, goal[kBrowDramatic] = strong * 0.5;
+      } else {
+        goal[kBrowUp] = strong * 0.7, goal[kBrowPouty] = strong * 0.4;
+      }
+      changes = ms + random(1300, 4500);
+      // On a long note the eyes may close.
+      const Sung& now = sung[next - 1];
+      if (now.to - now.from > 900 && random(0, 1) < 0.4) shut_until = now.to;
+    }
+    if (next > 0 && ms > sung[next - 1].to + 700 && (next == sung.size() || sung[next].from - ms > 700)) {
+      for (size_t l = kBrowDown; l < kLooks; ++l) goal[l] = std::min(goal[l], 45.0);
+      changes = 0;
+    }
+    goal[kBlink] = ms < shut_until ? 235 : 0;
+    for (size_t l = 0; l < kLooks; ++l) {
+      value[l] += std::clamp(goal[l] - value[l], -20.0, l == kBlink ? 30.0 : 20.0);
+      face[f][l] = uint8_t(std::lround(value[l]));
+    }
+  }
+  // The blinks themselves, wherever the eyes are open.
+  for (size_t blink = 40; blink < frames; blink += size_t(random(50, 165))) {
+    static constexpr uint8_t kLids[] = {65, 172, 249, 227, 121, 20};
+    for (size_t i = 0; i < std::size(kLids) && blink + i < frames; ++i) {
+      uint8_t& lid = face[blink + i][kBlink];
+      lid = std::max(lid, kLids[i]);
+    }
+  }
+  return face;
 }
 
 void PutBig(Bytes& out, uint32_t v) {
@@ -252,56 +382,39 @@ Bytes LipSync(const std::vector<Sung>& all, double song_ms) {
     }
   }
   if (sung.empty() || !(song_ms > 0)) return {};
-  std::vector<int> pitches;
-  for (const Sung& s : sung) {
-    if (s.pitch > 0) pitches.push_back(s.pitch);
-  }
-  std::sort(pitches.begin(), pitches.end());
-  const int high = pitches.empty() ? 1000 : pitches[pitches.size() / 2] + 5;
 
+  constexpr double kComes = 0.8, kGoes = 0.9;
   const std::vector<Key> keys = Keys(sung);
   const size_t frames = size_t(std::min(song_ms, 3.6e6) / kFrame) + 1;
-  using Frame = std::array<uint8_t, kAll>;
-  std::vector<Frame> face(frames, Frame{});
-  size_t key = 0, syllable = 0;
-  float strong = 0, brows = 0;
-  uint32_t random = uint32_t(sung.size()) * 2654435761u + uint32_t(sung[0].from);
-  size_t blink = 45;
+  const std::vector<std::array<uint8_t, kLooks>> looks = Looks(sung, frames);
+  std::vector<std::array<uint8_t, kAll>> face(frames);
+  size_t key = 0;
   for (size_t f = 0; f < frames; ++f) {
     const double ms = double(f) * kFrame;
     while (key + 1 < keys.size() && keys[key + 1].ms <= ms) ++key;
-    while (syllable + 1 < sung.size() && sung[syllable + 1].from - 60 <= ms) ++syllable;
-    const Sung& now = sung[syllable];
-    const bool singing = ms >= now.from - 60 && ms <= now.to;
-    // Loud, high notes open the mouth wider; the brows go with them and with long notes. Both move slowly.
-    const auto approach = [](float& value, float to, float step) { value += std::clamp(to - value, -step, step); };
-    approach(strong, singing && now.pitch >= high ? 1.0f : 0.0f, 0.2f);
-    approach(brows, singing && (now.pitch >= high || now.to - now.from > 900) ? 1.0f : 0.0f, 0.08f);
     Mouth mouth = keys[key].mouth;
     if (key + 1 < keys.size()) {
-      const double part = (ms - keys[key].ms) / (keys[key + 1].ms - keys[key].ms);
-      const float x = float(part * part * (3 - 2 * part));
-      for (size_t v = 0; v < kMouths; ++v) mouth[v] += (keys[key + 1].mouth[v] - mouth[v]) * x;
+      const double part = std::max(0.0, (ms - keys[key].ms) / (keys[key + 1].ms - keys[key].ms));
+      // The next pose comes before this one has gone.
+      const auto ease = [](double x) { return float(x * x * (3 - 2 * x)); };
+      const float comes = ease(std::min(1.0, part / kComes)), goes = ease(std::max(0.0, 1 - (1 - part) / kGoes));
+      for (size_t v = 0; v < kMouths; ++v) {
+        const float to = keys[key + 1].mouth[v];
+        mouth[v] += (to - mouth[v]) * (to > mouth[v] ? comes : goes);
+      }
     }
     for (size_t v = 0; v < kMouths; ++v) {
-      face[f][v] = uint8_t(std::lround(255 * mouth[v] * (1 - strong)));
-      face[f][kMouths + v] = uint8_t(std::lround(255 * mouth[v] * strong));
+      face[f][v] = uint8_t(std::lround(255 * 0.8f * std::min(1.0f, mouth[v])));
+      face[f][kMouths + v] = uint8_t(std::lround(255 * 0.2f * std::min(1.0f, mouth[v])));
     }
-    face[f][kBrows] = uint8_t(std::lround(130 * brows));
-    if (f == blink) {
-      static constexpr uint8_t kLids[] = {110, 255, 255, 140, 40};
-      for (size_t i = 0; i < std::size(kLids) && f + i < frames; ++i) face[f + i][kBlink] = kLids[i];
-      random = random * 1664525u + 1013904223u;
-      blink = f + 60 + (random >> 16) % 110;
-    }
+    std::copy(looks[f].begin(), looks[f].end(), face[f].begin() + ptrdiff_t(kEyes));
   }
 
   std::vector<std::string> poses;
   for (const char* form : {"_lo", "_hi"}) {
     for (const char* name : kNames) poses.push_back(std::string(name) + form);
   }
-  poses.push_back("Blink");
-  poses.push_back("Brow_up");
+  poses.insert(poses.end(), std::begin(kLookNames), std::end(kLookNames));
   return File(poses, frames, [&](size_t f, size_t v) { return face[f][v]; });
 }
 
