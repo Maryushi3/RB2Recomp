@@ -26,8 +26,13 @@ over it ([docs/deluxe.md](docs/deluxe.md)). To play, see the [releases](https://
 | **Polish letters** in song titles, artists and albums | `rb2_polish_letters` (on) | [polish-letters.md](docs/polish-letters.md) |
 | **Song search** in the song list, by title, artist and album: the blue fret, the guide button or a key | Settings > Game > "Song search" (on; F2) | [song-search.md](docs/song-search.md) |
 | **Rock Band 3's song packages**, official and custom, played as they are, with Polish titles and lyrics in UTF-8 | `rb2_rb3_songs` (on); turn the packages on on the DLC page | [rb3-packages.md](docs/rb3-packages.md) |
+| **Clone Hero and YARG songs**: the launcher converts a whole library, with its folders as packs in the song list; the band plays along on stage, and the singer's lips follow the lyrics | DLC > "Import songs" | [song-import.md](docs/song-import.md) |
 | **Songs with missing difficulty levels** ("Expert only") are marked in the song list, and the empty levels cannot be chosen | `rb2_missing_levels` (on) | [song-levels.md](docs/song-levels.md) |
 | **Open notes** for guitar and bass (strummed with no fret held), as in Clone Hero and YARG charts | `rb2_open_notes` (on) | [open-notes.md](docs/open-notes.md) |
+| **Tap notes** for guitar and bass, with purple ends: no strum needed, also after a miss | `rb2_tap_notes` (on) | [tap-notes.md](docs/tap-notes.md) |
+| **Notes held under others**, and chords whose notes end one after the other | `rb2_note_lengths` (on) | [held-chords.md](docs/held-chords.md) |
+| **Song times**: each song's length in the song list, and the time in the song under the score | `rb2_song_times` (on) | [song-times.md](docs/song-times.md) |
+| **All clothes and instruments** of the shop and the tour free to wear | Settings > Game > "All clothes and instruments" (off by default) | [unlocked-items.md](docs/unlocked-items.md) |
 | **Effects switch** of Rock Band guitars for the PlayStation 3, Wii and Xbox One; can be assigned on other guitars | Controls > "Effects switch" (found by itself) | [guitar-effects.md](docs/guitar-effects.md) |
 | **Song cache**: a button that clears it, and an automatic refresh when a package changed | DLC > "Clear song cache", "Refresh changed packages" (on) | [song-cache.md](docs/song-cache.md) |
 | **Portable folder**: song packages and profiles can be inside the game's folder, by relative paths | | |
@@ -49,8 +54,9 @@ over it ([docs/deluxe.md](docs/deluxe.md)). To play, see the [releases](https://
 
 ## Not tried
 
-Pro drums with a real drum kit, the song search in the tour and with several players, the effects switch with a real Wii or PlayStation 3 guitar (a simulated Wii guitar was
-used), and a person singing into the microphone (a steady tone was used).
+Pro drums with a real drum kit, the song search in the tour and with several players, open notes, tap notes and held notes
+with a real guitar or two players, the tour's rewards with all clothes unlocked, the effects switch with a real Wii or
+PlayStation 3 guitar (a simulated Wii guitar was used), and a person singing into the microphone (a steady tone was used).
 
 ## Where the code is
 

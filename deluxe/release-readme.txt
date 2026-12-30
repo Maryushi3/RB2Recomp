@@ -43,21 +43,25 @@ WHAT IS DIFFERENT FROM THE ORIGINAL
 - A search in the song list: the blue fret (X), the guide button or F2.
 - Rock Band 3 song packages, official and custom, played without converting them.
 - Songs with notes for some difficulty levels only are marked, and the empty levels cannot be chosen.
-- Open notes for guitar and bass, in songs that have them.
+- Clone Hero and YARG songs: the DLC page's Import songs converts a whole library. Folders become packs in the song list.
+- Open notes, tap notes (purple ends) and notes held under others, for guitar and bass, in songs that have them.
+- The songs' lengths in the song list, and the time in the song under the score.
+- All clothes and instruments free to wear: Settings > Game. Off until you turn it on.
 - A button that clears the song cache, and a refresh of changed song packages: the DLC page.
 - Fewer dropped frames when the songs are on a slow or external drive, and less delay with Low latency audio.
 - Your saves are inside this folder (userdata\store), apart from the original's.
 
 The full list: https://github.com/Maryushi3/RB2Recomp/blob/rb2-deluxe/FORK.md
 
-Not tried yet: pro drums with a real drum kit, the effects switch with a real PlayStation 3 or Wii guitar.
+Not tried yet: pro drums with a real drum kit; open, tap and held notes with a real guitar; the effects switch with a real
+PlayStation 3 or Wii guitar.
 
 
 KNOWN PROBLEMS
 
 - Opening Deluxe's options (BACK twice) on the difficulty screen can close the game. Open them in another menu.
 - Deluxe changes from time to time. If the launcher refuses a newer RB2DX-Xbox.zip, look for a newer version of
-  RB2Recomp Deluxe, or report it. This version was made with the zip of 25 December 2026.
+  RB2Recomp Deluxe. This version was made with the zip of 25 December 2026.
 - Above 60 FPS is experimental.
 
 
@@ -65,14 +69,14 @@ FILES
 
 - userdata\          Your saves and profiles (userdata\store), Deluxe's options, the shader cache. Back this one up.
 - rb2.toml, rb2_options.toml   The settings. Created when they are missing.
-- logs\              Attach the latest files when you report a problem.
+- logs\              What the game wrote at its last starts, for finding a problem.
 
 An update keeps assets, userdata, logs and the settings.
 
 
-REPORTING A PROBLEM
+PROBLEMS
 
-https://github.com/Maryushi3/RB2Recomp/issues - not to the original project, which does not make this build.
+This fork takes no reports for now. Please do not send them to the original project, which does not make this build.
 
 The code is under the MIT license (LICENSE.txt). Other components have their own: THIRD_PARTY_NOTICES.md and the
 "licenses" folder. The source of this build: https://github.com/Maryushi3/RB2Recomp/tree/rb2-deluxe
