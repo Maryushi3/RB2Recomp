@@ -256,7 +256,7 @@ Sound ReadMp3(std::span<const uint8_t> file) {
     // Whatever happens to a frame, the next one is where it belongs.
     for (auto& channel : sound.channels) channel.resize(before + size_t(f.samples));
   }
-  if (sound.Length() <= skip) return Failed("no sound in the MP3 file");
+  if (sound.Length() <= skip) return Failed("no sound that can be read in its audio file");
   if (damaged > 2) return Failed(std::to_string(damaged) + " damaged MP3 frames");
   const size_t length = sound.Length() - skip;
   Cut(sound, skip, pad > kDecoderDelay ? length - std::min(length, pad - kDecoderDelay) : length);

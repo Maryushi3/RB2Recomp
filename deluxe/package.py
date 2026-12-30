@@ -15,8 +15,10 @@ version = re.search(r'RECOMP_VERSION_STR "(.+)"', (repo / 'res/version.h').read_
 name = f'RB2Recomp-v{version}-win64'
 
 files = {f: build / f for f in ('RB2Recomp.exe', 'Rock Band 2 Launcher.exe', 'rexruntime.dll', 'rexgpu-xenos.dll')}
+files['import_songs.exe'] = build / 'tools/import_songs.exe'
 files |= {f: extras / f for f in ('GameInputRedist.msi', '45410869.pipelines.list')}
 files |= {'licenses/' + f.name: f for f in sorted((extras / 'licenses').iterdir())}
+files |= {f'licenses/{n}-COPYING.txt': repo / 'thirdparty' / n / 'COPYING' for n in ('libogg', 'libvorbis')}
 files |= {'LICENSE.txt': repo / 'LICENSE', 'THIRD_PARTY_NOTICES.md': repo / 'THIRD_PARTY_NOTICES.md'}
 data = {n: p.read_bytes() for n, p in files.items()}
 

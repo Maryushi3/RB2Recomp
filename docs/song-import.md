@@ -3,13 +3,39 @@
 `import_songs` turns a library of Clone Hero's and YARG's songs (folders with a `song.ini` and `notes.chart` or `notes.mid`)
 into one folder package of Rock Band 2. It reads the library only.
 
+## In the launcher
+
+Rock Band 2 Launcher's DLC page, **Import songs…**: choose the library's folder. A few hundred songs take minutes. The
+import can be stopped, and nothing changes until it has finished. The library is then listed under "Imported songs" with a
+switch and Remove, as other installed packages. **Import again** brings every imported library up to date: only new and
+changed songs are converted, and songs that are gone from the library leave the game. Songs that could not be converted are
+named with the reason.
+
+The buttons are there when `import_songs.exe` is beside the launcher.
+
+## The program
+
     cmake --build --preset win-amd64-release --target import_songs
+    import_songs LIBRARY --into TITLE
     import_songs LIBRARY PACKAGE [--notes FOLDER] [--only TEXT]
 
-`PACKAGE` goes to `<user data>/0000000000000000/45410869/00000002/<name>`. The game remembers a package's songs by its name:
-after another import give the folder a new name, or clear the song cache in the launcher. `PACKAGE/import.tsv` says what
-became of each song. `--only` takes the folders whose path has the text in it; `--notes` writes every song's notes, also of
-those left out of the package.
+With `--into`, as the launcher runs it, `TITLE` is `<user data>/0000000000000000/45410869`:
+
+- The songs are converted into `TITLE/Importing`. Only then the library's old package is moved to `TITLE/Import replaced`,
+  the songs that did not change are moved over from it, and the new one takes its place in `00000002` (or `Disabled DLC`,
+  if it was turned off). If a file is in use (the game runs) the old package stays.
+- An import that ended halfway, by a power cut for example, is put right by the next one, or when the launcher opens
+  (`import_songs --into TITLE`).
+- Each package has a new name (`Imported-<date>-<time>`), since the game remembers a package's songs by its name.
+- The package's `import.txt` has the library's folder (from `TITLE` when on the same drive, so a portable copy may get
+  another drive letter), and for each song a sum of its files: of the texts, notes and picture whole, of the audio the
+  names, sizes, beginnings and ends. Dates do not count. After a change to what the converter writes, `kVersion` in
+  `src/import_songs.cpp` goes up, and all songs are converted again.
+
+Without it, `PACKAGE` is written from nothing; put it into `00000002` under a name that was not there before. `--only` takes
+the folders whose path has the text in it; `--notes` writes every song's notes, also of those left out of the package.
+
+A package's `import.tsv` says what became of each song.
 
 ## What comes over
 
@@ -37,8 +63,6 @@ those left out of the package.
 
 ## Left as they are
 
-- A note held on while others start ends where the next one starts, and a chord's notes all last as long as its longest:
-  Rock Band's charts have neither, and `import.tsv` counts them.
 - Open notes within a chord lose the open note: the game cannot judge both.
 - Drum hits, and notes of a chord, a few ticks apart (1/48 of a beat) are one.
 - `delay` and `Offset` move the notes (positive: later), by the tempo of the first bar.

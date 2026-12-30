@@ -93,7 +93,8 @@ emulator to set up, sharp graphics, wide screens, high frame rates, and your Xbo
   its guests, as on the Xbox 360.
 - 🎶 **Downloadable content:** point the launcher's DLC tab at the folder where you keep your Xbox 360 packages: Rock
   Band's song packages and the songs exported from the first Rock Band add their songs to Quickplay's song list, read
-  from where they are, nothing copied ([details](docs/dlc.md)).
+  from where they are, nothing copied ([details](docs/dlc.md)). Songs of Clone
+  Hero and YARG can be imported there too ([details](docs/song-import.md)).
 - 🏆 **Achievements:** a notification when you unlock one, and all 50 in the launcher or with F7 in the game.
 - 🌍 **Languages:** the launcher in English, French, German, Italian and Spanish; the game in English, as the disc
   sold in the USA.

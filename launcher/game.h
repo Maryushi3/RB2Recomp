@@ -252,6 +252,8 @@ inline constexpr bool kHasDlcPage = true;
 inline constexpr DlcMode kDlcMode = DlcMode::kFolder;
 // The game's song cache (docs/song-cache.md): the disc's, and Rock Band 2 Deluxe's.
 inline constexpr std::array<const char*, 2> kSongCaches{"rb2songcache", "rb2rbdxcache"};
+// Clone Hero's and YARG's songs converted for the game (docs/song-import.md; src/import_songs.cpp).
+inline constexpr const char* kSongImporter = "import_songs.exe";
 // Which packages the game reads (game_types.h's DlcRule): no check, every package of the folder is on. A Rock Band
 // package has only folders at its root (songs\), which DlcRule's files cannot name.
 inline constexpr DlcRule kDlcRule{};

@@ -13,6 +13,8 @@ header, groups the packages by the game they were made for, and writes the game'
 them as its downloadable content and reads them from their files: nothing is copied, written or deleted. The folder
 and the player's choices are kept in `dlc_library.txt` beside the list.
 
+Songs of Clone Hero and YARG are imported on the same page: [song-import.md](song-import.md).
+
 ## Why Rock Band's packages work
 
 Rock Band's song DLC, the first game's and Rock Band 2's, is published under the first Rock Band's title ID,
