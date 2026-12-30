@@ -93,6 +93,7 @@ set(RB2_SOURCES
     src/song_packs.cpp
     src/song_times.cpp
     src/band_moves.cpp
+    src/unlocked_items.cpp
     src/game_text.cpp
     src/mixed_songs.cpp
     src/open_notes.cpp

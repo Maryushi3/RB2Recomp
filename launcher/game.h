@@ -162,8 +162,9 @@ inline constexpr std::array<Language, 0> kLanguages{};
 // (src/open_notes.cpp, docs/open-notes.md), pro drums and the cymbals the kit has
 // (src/pro_drums.cpp, docs/pro-drums.md), off as on the console. Game > Starting the game: the logos'
 // minimum time and the intro cinematic skipped (src/intro.cpp, docs/intro.md), off as on the console. Game: the song
-// list's search and the guide button for it (src/song_search.cpp, docs/song-search.md), on.
-inline constexpr std::array<Toggle, 23> kToggles{{
+// list's search and the guide button for it (src/song_search.cpp, docs/song-search.md), on; every outfit and instrument
+// unlocked (src/unlocked_items.cpp, docs/unlocked-items.md), off as on the console.
+inline constexpr std::array<Toggle, 24> kToggles{{
     {"rb2_fx_bloom", true, ToggleGroup::kScreenEffects},
     {"rb2_fx_depth_of_field", true, ToggleGroup::kScreenEffects},
     {"rb2_fx_color", true, ToggleGroup::kScreenEffects},
@@ -187,6 +188,7 @@ inline constexpr std::array<Toggle, 23> kToggles{{
     {"rb2_skip_intro", false, ToggleGroup::kStart},
     {"rb2_song_search", true, ToggleGroup::kGame},
     {"rb2_search_guide", true, ToggleGroup::kGame, "rb2_song_search", ToggleShown::kAlways, true},
+    {"rb2_unlock_items", false, ToggleGroup::kGame},
 }};
 
 // Rows of the game's own with several values (game_types.h's Choice, launcher 3.29). Mods > Highway, GH Warriors of

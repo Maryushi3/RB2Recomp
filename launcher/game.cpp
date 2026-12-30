@@ -40,6 +40,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "Skip the intro videos", "The logos end once loaded; no intro movie.",
           "Song search", "The blue fret (X) on the song list opens a search by title, artist and album.",
           "Search with the guide button", "Also the PS, Home and instrument buttons. For drums, where every pad is taken.",
+          "All clothes and instruments", "Everything in the shop and from the tour is free to wear.",
       },
       .toggle_help = {
           "The halo of light around the stage's lights and the brightest surfaces. Off, the image is sharper and flatter.",
@@ -65,6 +66,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "At each start the game shows its logos while it loads, then its intro movie. With this on, the logos end as soon as the game has loaded and the intro movie is not played: the title screen comes right away.",
           "On the song list, the blue fret or X opens a window where you type a title, an artist or an album, on a keyboard or with the controller. The songs that match show as you type; pick one and the list jumps to it. The list itself stays whole. Accents and capitals do not matter.",
           "The button in the controller's middle (Xbox, PS, Home, the instrument's own) opens the song list's search too. Windows may open its Game Bar with the Xbox button as well: that is turned off in Windows' settings, under Gaming.",
+          "Every outfit, accessory and instrument is your characters' own from the start: the Rock Shop gives them for free, and the closet lists them all, also what only the tour's challenges give. What you really bought or won stays recorded, so with this off again the shop asks for money as before.",
       },
       .choices = {
           "Highway scale", "The note highway's size when you play alone.",
@@ -129,6 +131,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "Intro-Videos überspringen", "Die Logos enden nach dem Laden; kein Intro-Film.",
           "Songsuche", "Der blaue Bund (X) öffnet in der Songliste eine Suche nach Titel, Interpret und Album.",
           "Suche mit der Guide-Taste", "Auch PS-, Home- und Instrumententaste. Fürs Schlagzeug, wo jedes Pad belegt ist.",
+          "Alle Kleider und Instrumente", "Alles aus dem Laden und der Tour ist kostenlos.",
       },
       .toggle_help = {
           "Der Lichtschein um die Bühnenlichter und die hellsten Flächen. Aus ist das Bild schärfer und flacher.",
@@ -154,6 +157,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "Das Spiel zeigt bei jedem Start seine Logos, während es lädt, und danach seinen Intro-Film. Eingeschaltet enden die Logos, sobald das Spiel geladen ist, und der Intro-Film wird nicht gezeigt: Der Titelbildschirm kommt sofort.",
           "In der Songliste öffnet der blaue Bund oder X ein Fenster, in das du einen Titel, einen Interpreten oder ein Album eingibst, mit der Tastatur oder dem Controller. Die passenden Songs erscheinen beim Tippen; wähle einen, und die Liste springt zu ihm. Die Liste selbst bleibt vollständig. Akzente und Großschreibung spielen keine Rolle.",
           "Auch die Taste in der Mitte des Controllers (Xbox, PS, Home, die des Instruments) öffnet die Suche der Songliste. Windows öffnet mit der Xbox-Taste eventuell zusätzlich seine Game Bar: Das lässt sich in den Windows-Einstellungen unter Spielen ausschalten.",
+          "Alle Outfits, Accessoires und Instrumente gehören deinen Figuren von Anfang an: Der Rock Shop gibt sie kostenlos her, und der Kleiderschrank zeigt alle, auch die, die es nur durch die Herausforderungen der Tour gibt. Was du wirklich gekauft oder gewonnen hast, bleibt gespeichert: Ausgeschaltet verlangt der Laden wieder Geld.",
       },
       .choices = {
           "Notenbahn-Größe", "Die Größe der Notenbahn, wenn du allein spielst.",
@@ -218,6 +222,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "Passer les vidéos d'intro", "Les logos s'arrêtent une fois chargé ; pas de film d'intro.",
           "Recherche de chansons", "La touche bleue (X) ouvre dans la liste une recherche par titre, artiste et album.",
           "Recherche avec la touche Guide", "Aussi PS, Home et la touche de l'instrument. Pour la batterie, dont tous les pads servent.",
+          "Tous les vêtements et instruments", "Tout ce que donnent la boutique et la tournée est gratuit.",
       },
       .toggle_help = {
           "Le halo de lumière autour des projecteurs de la scène et des surfaces les plus claires. Désactivé, l'image est plus nette et plus plate.",
@@ -243,6 +248,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "À chaque démarrage, le jeu montre ses logos pendant qu'il charge, puis son film d'intro. Activée, les logos s'arrêtent dès que le jeu est chargé et le film d'intro n'est pas joué : l'écran titre arrive aussitôt.",
           "Dans la liste des chansons, la touche bleue ou X ouvre une fenêtre où vous saisissez un titre, un artiste ou un album, au clavier ou à la manette. Les chansons trouvées s'affichent pendant la saisie ; choisissez-en une et la liste va jusqu'à elle. La liste reste entière. Les accents et les majuscules ne comptent pas.",
           "La touche au centre de la manette (Xbox, PS, Home, celle de l'instrument) ouvre aussi la recherche de la liste des chansons. Windows peut aussi ouvrir sa Game Bar avec la touche Xbox : cela se désactive dans les paramètres de Windows, sous Jeux.",
+          "Toutes les tenues, tous les accessoires et instruments appartiennent à vos personnages dès le début : la boutique les donne gratuitement et la garde-robe les montre tous, même ceux que seuls les défis de la tournée donnent. Ce que vous avez vraiment acheté ou gagné reste enregistré : désactivé, la boutique redemande de l'argent.",
       },
       .choices = {
           "Taille de la piste", "La taille de la piste de notes quand vous jouez seul.",
@@ -307,6 +313,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "Saltar los videos de introducción", "Los logos terminan al cargar; sin película de intro.",
           "Búsqueda de canciones", "El traste azul (X) abre en la lista una búsqueda por título, artista y álbum.",
           "Buscar con el botón Guía", "También PS, Home y el del instrumento. Para la batería, donde todos los pads se usan.",
+          "Toda la ropa y los instrumentos", "Todo lo de la tienda y la gira es gratis.",
       },
       .toggle_help = {
           "El halo de luz alrededor de las luces del escenario y de las superficies más brillantes. Desactivado, la imagen es más nítida y más plana.",
@@ -332,6 +339,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "En cada inicio el juego muestra sus logos mientras carga y después su película de introducción. Activado, los logos terminan en cuanto el juego cargó y la película de introducción no se reproduce: la pantalla de título llega enseguida.",
           "En la lista de canciones, el traste azul o X abre una ventana donde escribes un título, un artista o un álbum, con el teclado o con el control. Las canciones que coinciden aparecen mientras escribes; elige una y la lista salta a ella. La lista sigue completa. Los acentos y las mayúsculas no importan.",
           "El botón del centro del control (Xbox, PS, Home, el del instrumento) también abre la búsqueda de la lista de canciones. Windows puede abrir además su Game Bar con el botón Xbox: se desactiva en la configuración de Windows, en Juegos.",
+          "Toda la ropa, los accesorios y los instrumentos son de tus personajes desde el principio: la tienda los da gratis y el armario los muestra todos, también los que solo dan los desafíos de la gira. Lo que compraste o ganaste de verdad queda guardado: al desactivarlo, la tienda vuelve a pedir dinero.",
       },
       .choices = {
           "Escala del highway", "El tamaño del highway de notas cuando tocas solo.",
@@ -396,6 +404,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "Salta i video introduttivi", "I loghi finiscono a caricamento finito; niente filmato.",
           "Ricerca dei brani", "Il tasto blu (X) apre nell'elenco una ricerca per titolo, artista e album.",
           "Ricerca con il pulsante Guida", "Anche PS, Home e quello dello strumento. Per la batteria, dove ogni pad è in uso.",
+          "Tutti i vestiti e gli strumenti", "Tutto ciò che danno il negozio e il tour è gratuito.",
       },
       .toggle_help = {
           "L'alone di luce attorno alle luci del palco e alle superfici più chiare. Disattivato, l'immagine è più nitida e più piatta.",
@@ -421,6 +430,7 @@ const GameTexts& GameTextsFor(uint32_t language) {
           "A ogni avvio il gioco mostra i suoi loghi mentre carica e poi il suo filmato introduttivo. Attivato, i loghi finiscono appena il gioco è caricato e il filmato introduttivo non viene riprodotto: la schermata del titolo arriva subito.",
           "Nell'elenco dei brani, il tasto blu o X apre una finestra in cui scrivi un titolo, un artista o un album, con la tastiera o con il controller. I brani trovati appaiono mentre scrivi; scegline uno e l'elenco ci salta sopra. L'elenco resta intero. Accenti e maiuscole non contano.",
           "Anche il pulsante al centro del controller (Xbox, PS, Home, quello dello strumento) apre la ricerca dell'elenco dei brani. Windows può aprire anche la sua Game Bar con il pulsante Xbox: si disattiva nelle impostazioni di Windows, in Giochi.",
+          "Tutti i vestiti, gli accessori e gli strumenti sono dei tuoi personaggi fin dall'inizio: il negozio li dà gratis e l'armadio li mostra tutti, anche quelli che si ottengono solo con le sfide del tour. Ciò che hai davvero comprato o vinto resta salvato: disattivato, il negozio chiede di nuovo i soldi.",
       },
       .choices = {
           "Dimensione della pista", "La dimensione della pista delle note quando suoni da solo.",
