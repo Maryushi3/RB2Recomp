@@ -20,6 +20,10 @@ those left out of the package.
 - **Drums** with cymbals, for [pro drums](pro-drums.md), fills and solos. Five lanes become four. Second-pedal kicks are left
   out. One set of cymbal marks serves all levels: Expert's.
 - **Vocals** of .mid songs. A .chart's lyrics have no pitches and are left out. Harmonies are not played.
+- **The band's movements**, for charts that lack them (Rock Band's own have hidden notes for them): the drummer's strokes
+  from the drum notes, hand by hand, the guitarists' left hands along the neck from the frets, the solo pose in solos, and
+  rest in breaks of more than four bars. The hands and pieces are chosen as they mostly are in official charts. Someone
+  without a part has nothing to follow. `anim_tempo` goes by the song's average tempo.
 - **Sections**, the texts of the song, its picture, and a venue made as for [Rock Band 3's songs](dlc.md).
 - **Audio**: a song with a single Vorbis file of 44.1 kHz keeps that file as it is, behind a seek table. Vorbis of another
   rate, Opus, MP3 and songs of several files are decoded, mixed and written as one Vorbis file of 44.1 kHz
@@ -31,6 +35,8 @@ those left out of the package.
 
 ## Left as they are
 
+- A note held on while others start ends where the next one starts, and a chord's notes all last as long as its longest:
+  Rock Band's charts have neither, and `import.tsv` counts them.
 - Open notes within a chord lose the open note: the game cannot judge both.
 - Drum hits, and notes of a chord, a few ticks apart (1/48 of a beat) are one.
 - `delay` and `Offset` move the notes (positive: later), by the tempo of the first bar.

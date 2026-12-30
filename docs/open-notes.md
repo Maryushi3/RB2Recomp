@@ -11,6 +11,9 @@ have them; the game ignored those notes.
 - **The playing:** strum with no fret held; a fret held is a miss. A strum just before the last fret is let go counts,
   within Mods > Gameplay's strum leniency. Letting go of the last fret plays an open pull-off, and pressing a fret plays a
   hammer-on after an open note. Frets pressed during an open sustain do not end it.
+- **The hit:** the highway bounces as on the drums' kick, by the game's own effect for it (`kick_drummer.trig`, which every
+  instrument's highway has). With `rb2_open_note_smashers` (launcher: Mods > Gameplay, "Open notes hit all five frets",
+  off) all five frets show a hit instead.
 - Points, streaks and autoplay treat it as any single note.
 
 ## In the chart

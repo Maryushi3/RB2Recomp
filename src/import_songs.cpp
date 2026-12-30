@@ -239,6 +239,9 @@ Result Convert(const fs::path& folder, const fs::path& library, const fs::path& 
   }
   for (const std::string& r : notes.remarks) remarks += r + "; ";
   if (notes.open_in_chord) remarks += std::to_string(notes.open_in_chord) + " open notes left out of chords; ";
+  if (notes.taps) remarks += std::to_string(notes.taps) + " taps; ";
+  if (notes.cut_short) remarks += std::to_string(notes.cut_short) + " held notes cut short; ";
+  if (notes.uneven_chords) remarks += std::to_string(notes.uneven_chords) + " uneven chords; ";
   if (notes.double_kicks) remarks += std::to_string(notes.double_kicks) + " double kicks left out; ";
   if (notes.parts.contains("drum") && !notes.pro_drums) remarks += "no cymbals charted; ";
   for (const auto& [part, channels] : wrapped.parts) remarks += part + " apart; ";

@@ -104,7 +104,7 @@ bool In(const std::vector<Range>& ranges, uint32_t tick) {
 }
 
 struct Gem {
-  uint32_t length = 0;
+  uint32_t length = 0, shortest = UINT32_MAX;  // a chord's longest and shortest note
   uint8_t lanes = 0;    // guitar: green to orange; drums: kick, red, yellow, blue, green
   uint8_t cymbals = 0;  // drums, by lane
   bool open = false, tap = false;
@@ -329,6 +329,7 @@ Part GuitarOf(const Track& t, const Settings& settings, uint32_t resolution) {
         gem.lanes |= uint8_t(1 << note.first);
       }
       gem.length = std::max(gem.length, note.second);
+      gem.shortest = std::min(gem.shortest, note.second);
       gem.tap |= In(taps, start) || In(p[104], start);
       gem.force_hopo |= In(p[base + 5], start);
       gem.force_strum |= In(p[base + 6], start);
@@ -475,6 +476,7 @@ bool ReadChart(std::span<const uint8_t> d, const Settings& settings, Source& s, 
           if (kind <= 4) gem.lanes |= uint8_t(1 << kind);
           if (kind > 4 && kind != 7) continue;
           gem.length = std::max(gem.length, length);
+          gem.shortest = std::min(gem.shortest, length);
         }
       }
       if (gem.lanes == 0 && !gem.open) continue;
@@ -680,10 +682,115 @@ class Writer {
   std::vector<Item> events_;
 };
 
-void WriteCommon(const Part& part, Writer& w, uint32_t first, uint32_t last, bool opens = false) {
+// --- The band's movements ---
+// Rock Band's charts have notes for the drummer's strokes and the places of the guitarists' hands; Clone Hero's have not.
+
+const Level& Hardest(const Part& part) {
+  for (int l = kExpert; l > 0; --l) {
+    if (!part.levels[l].empty()) return part.levels[l];
+  }
+  return part.levels[0];
+}
+
+using Moves = std::vector<std::pair<uint8_t, Range>>;
+
+// Each hit of the hardest level by a hand, as Harmonix's own charts mostly have it: the snare by the left, the rest by the
+// right, by turns when they come fast, and of two hits the left one by the left.
+Moves DrummerMoves(const Source& s) {
+  struct Piece {
+    uint8_t left, right;
+    double alone;  // one hand plays it as often as every so many ms
+  };
+  constexpr Piece kSnare{26, 27, 160}, kHat{30, 31, 105}, kRide{43, 42, 105}, kCrash{34, 38, 160};
+  constexpr Piece kToms[] = {{46, 47, 160}, {48, 49, 160}, {50, 51, 160}};
+  const Clock clock(s);
+  const Level& level = Hardest(s.drums);
+  Moves moves;
+  double last[2] = {-1000, -1000};  // when each hand hit
+  for (auto at = level.begin(); at != level.end(); ++at) {
+    const auto next = std::next(at);
+    uint32_t to = at->first + std::max(1u, s.resolution / 8);
+    if (next != level.end()) to = std::min(to, next->first);
+    const Range range{at->first, to};
+    if (at->second.lanes & 1) moves.push_back({24, range});
+    std::vector<Piece> hits;
+    for (int lane = 1; lane < 5; ++lane) {
+      if (!(at->second.lanes & 1 << lane)) continue;
+      const bool cymbal = lane > 1 && (!s.pro || at->second.cymbals & 1 << lane);
+      hits.push_back(lane == 1 ? kSnare : !cymbal ? kToms[lane - 2] : lane == 2 ? kHat : lane == 3 ? kRide : kCrash);
+    }
+    if (hits.empty()) continue;
+    const double now = clock.Ms(at->first);
+    if (hits.size() == 1) {
+      const Piece& piece = hits[0];
+      int hand = piece.left == kSnare.left ? 0 : 1;
+      if (now - last[hand] < piece.alone && last[1 - hand] < last[hand]) hand = 1 - hand;
+      moves.push_back({hand ? piece.right : piece.left, range});
+      last[hand] = now;
+    } else {
+      moves.push_back({hits.front().left, range});
+      moves.push_back({hits.back().right, range});
+      last[0] = last[1] = now;
+    }
+  }
+  return moves;
+}
+
+// Where the left hand is on the neck: the lower the lowest fret of a few notes, the closer to the head, about where
+// Harmonix's charts have it. In a solo it is further up.
+Moves HandMoves(const Source& s, const Part& part, bool bass) {
+  constexpr uint8_t kGuitar[] = {43, 45, 48, 50, 52}, kBass[] = {42, 44, 46, 47, 49};
+  const Level& level = Hardest(part);
+  Moves moves;
+  for (auto at = level.begin(); at != level.end();) {
+    const uint32_t from = at->first;
+    uint32_t to = from + 1;
+    uint8_t lanes = 0;
+    for (; at != level.end() && at->first < from + 4 * s.resolution && at->first < to + s.resolution; ++at) {
+      lanes |= at->second.lanes;
+      to = std::max(to, at->first + std::max(at->second.length, s.resolution / 8));
+    }
+    if (at != level.end()) to = std::min(to, at->first);
+    if (lanes == 0) continue;  // open notes only: the hand stays
+    int lowest = 0;
+    while (!(lanes & 1 << lowest)) ++lowest;
+    const int place = (bass ? kBass : kGuitar)[lowest] + (In(part.solos, from) ? 5 : 0);
+    moves.push_back({uint8_t(place), {from, std::max(to, from + 1)}});
+  }
+  return moves;
+}
+
+// What the player does over the song, for a chart that does not say: plays, rests in long breaks, shows off in solos.
+void SayMoods(const Source& s, const Part& part, Writer& w, bool guitar) {
+  const Level& level = Hardest(part);
+  const auto play = [&](uint32_t tick) {
+    const uint32_t start = w.At(tick);
+    w.Say(start > 2 * kDivision ? start - 2 * kDivision : 0, "[play]");
+  };
+  uint32_t end = 0;
+  for (auto at = level.begin(); at != level.end(); ++at) {
+    if (at == level.begin()) {
+      play(at->first);
+    } else if (at->first > end + 16 * s.resolution) {
+      w.Say(w.At(end) + kDivision, "[idle]");
+      play(at->first);
+    }
+    end = std::max(end, at->first + at->second.length);
+  }
+  w.Say(w.At(end) + 2 * kDivision, "[idle]");
+  if (!guitar) return;
+  for (const Range& solo : part.solos) {
+    const auto from = level.lower_bound(solo.from), to = level.lower_bound(solo.to);
+    if (from == to) continue;
+    w.Say(w.At(from->first), "[play_solo]");
+    w.Say(w.At(std::prev(to)->first) + 1, "[play]");
+  }
+}
+
+void WriteCommon(const Source& s, const Part& part, Writer& w, const Moves& made, bool guitar, bool opens = false) {
   w.Joined(116, part.power);
   w.Joined(103, part.solos);
-  for (const auto& [pitch, range] : part.moves) {
+  for (const auto& [pitch, range] : part.moves.empty() ? made : part.moves) {
     if (!opens || pitch != 59) w.Notes(pitch, range);  // the highest place of the hand is Easy's open note then
   }
   bool moods = false;
@@ -691,11 +798,7 @@ void WriteCommon(const Part& part, Writer& w, uint32_t first, uint32_t last, boo
     w.Say(w.At(t.tick), t.text);
     moods |= !t.text.starts_with("[mix") && !t.text.starts_with("[map") && !t.text.starts_with("[ride");
   }
-  if (!moods) {
-    const uint32_t start = w.At(first);
-    w.Say(start > 2 * kDivision ? start - 2 * kDivision : 0, "[play]");
-    w.Say(w.At(last) + 2 * kDivision, "[idle]");
-  }
+  if (!moods) SayMoods(s, part, w, guitar);
 }
 
 std::pair<uint32_t, uint32_t> Reach(const Part& part) {
@@ -739,6 +842,11 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
       const uint32_t room = next == part.levels[l].end() ? UINT32_MAX : std::max(1u, w.At(next->first) - start);
       const uint32_t length = gem.length > s.sustain_from ? w.At(at->first + gem.length) - start : 0;
       const uint32_t shown = std::min(std::max(length, kShort), room);
+      if (l == kExpert) {
+        out.taps += gem.tap;
+        out.cut_short += length > room + kShort;
+        out.uneven_chords += chord && length > 0 && gem.shortest + s.sustain_from < gem.length;
+      }
       if (gem.open) {
         w.Note(base - 1, start, shown);
         opens = true;
@@ -753,8 +861,8 @@ void WriteGuitar(const Source& s, const Part& part, std::string_view name, Bytes
     }
   }
   if (opens) w.Say(0, "[ENHANCED_OPENS]");
-  const auto [first, last] = Reach(part);
-  WriteCommon(part, w, first, last, opens);
+  const bool bass = name == "PART BASS";
+  WriteCommon(s, part, w, HandMoves(s, part, bass), !bass, opens);
   w.Append(mid);
 }
 
@@ -796,8 +904,7 @@ void WriteDrums(const Source& s, bool apart, Bytes& mid, PartInfo& info) {
     }
   }
   for (uint8_t pitch = 120; pitch < 125; ++pitch) w.Joined(pitch, s.drums.fills);
-  const auto [first, last] = Reach(s.drums);
-  WriteCommon(drums, w, first, last);
+  WriteCommon(s, drums, w, DrummerMoves(s), false);
   w.Append(mid);
 }
 
@@ -1024,6 +1131,7 @@ Notes ReadNotes(std::span<const uint8_t> file, bool chart, const Settings& setti
 
   out.first_ms = clock.Ms(first);
   out.last_ms = clock.Ms(last);
+  if (out.last_ms > out.first_ms) out.tempo = double(last - first) / s.resolution * 60000 / (out.last_ms - out.first_ms);
   out.end_ms = clock.Ms(double(end) * s.resolution / kDivision);
   if (audio_ms > 0 && out.last_ms > audio_ms + 1000) out.remarks.push_back("notes after the audio's end");
   return out;
@@ -1269,7 +1377,8 @@ std::string Entry(const std::string& key, const Settings& settings, const Notes&
                     "\") (tracks (" + tracks + ")) (pans (" + pans + ")) (vols (" + vols + ")) (cores (" + cores +
                     ")) (drum_solo (seqs (kick.cue snare.cue tom1.cue tom2.cue crash.cue)))"
                     " (drum_freestyle (seqs (kick.cue snare.cue hat.cue ride.cue crash.cue))))"
-                    " (bank \"sfx/tambourine_bank.milo\") (anim_tempo kTempoMedium) (song_length " +
+                    " (bank \"sfx/tambourine_bank.milo\") (anim_tempo " +
+                    std::string(notes.tempo < 100 ? "kTempoSlow" : notes.tempo > 160 ? "kTempoFast" : "kTempoMedium") + ") (song_length " +
                     std::to_string(ms) + ") (preview " + std::to_string(preview) + " " + std::to_string(std::min(ms, preview + 30000)) +
                     ") (rank " + ranks + ") (genre " + std::string(GenreFor(Lower(settings.Text("genre")))) +
                     ") (vocal_gender male) (year_released " + std::to_string(year) + ") (rating 4) (game_origin ugc_plus)";

@@ -14,9 +14,12 @@
 //   but in the drums' group, in the middle lane. A HOPO is the bar with silver front and back edges and the glow only
 //   between them: a shape made here, given to the drums' yellow, star and missed gems, which a guitar's highway never
 //   shows. A sustain is two tails in the bar's orange, along the highway's edges, where no lane's tail goes;
-// - the hit: all five smashers.
+// - the hit: the highway bounces, by the effect the game has for the drums' kick (kick_drummer.trig: every instrument's
+//   highway has one), or, with rb2_open_note_smashers, all five smashers show a hit.
 
 #include "open_notes.h"
+
+#include "scripts.h"
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -37,6 +40,8 @@
 REXCVAR_DEFINE_BOOL(rb2_open_notes, true, "RB2",
                     "Open notes in the charts of guitar and bass ([ENHANCED_OPENS]), strummed with no fret held; false = "
                     "those notes are not read, as on the console");
+REXCVAR_DEFINE_BOOL(rb2_open_note_smashers, false, "RB2",
+                    "Hitting an open note shows a hit on all five frets; false = the highway bounces, as on the drums' kick");
 
 namespace {
 
@@ -129,6 +134,7 @@ bool Near(const std::set<int32_t>& ticks, int32_t tick) {
 
 // --- The look ---
 
+thread_local uint32_t t_hit_rep = 0;  // the GemRep of the gem whose hit is shown
 thread_local bool t_open_look = false;
 thread_local bool t_open_tails = false;       // its tails are made
 thread_local float t_edge[2] = {0.0f, 0.0f};  // where they go: the highway's left and right edge
@@ -171,6 +177,8 @@ REX_EXTERN(__imp__sub_82A24628);
 REX_EXTERN(__imp__sub_822C6670);
 REX_EXTERN(__imp__sub_82A21318);
 REX_EXTERN(__imp__sub_82A208A8);
+REX_EXTERN(__imp__sub_82A0C278);
+REX_EXTERN(sub_8264FFF0);  // DataArray::Execute (r3 the result's node, r4 the command)
 REX_EXTERN(sub_8268B648);  // the watcher's gem closest to a time (f1), the next one if that is played
 REX_EXTERN(sub_8269C4D0);  // GuitarTrackWatcherImpl::NonStrumSwing (r4 the fret, r5 whether a wrong one locks the gem)
 REX_EXTERN(sub_825FAF10);  // SongDB: a track's GameGem (r3 the SongDB, r4 the track, r5 which)
@@ -439,18 +447,40 @@ bool OpenGemWidget(PPCContext& ctx, uint8_t* base) {
   return true;
 }
 
+// The highway bounces: the drums' effect for a kick, in the track's own directory.
+bool Bounce(PPCContext& ctx, uint8_t* base) {
+  static const uint32_t variable = scripts::Parse(ctx, base, "$rb2_highway");
+  static const uint32_t script = scripts::Parse(ctx, base, "{{$rb2_highway find kick_drummer.trig} trigger}");
+  const uint32_t templates = t_hit_rep ? Load32(base, t_hit_rep) : 0, directory = templates ? Load32(base, templates) : 0;
+  if (variable == 0 || script == 0 || directory == 0) return false;
+  if (Call(ctx, base, sub_82659340, directory, MakeSymbol(ctx, base, "kick_drummer.trig")) == 0) return false;
+  const uint32_t node = Load32(base, Load32(base, variable));
+  Store32(base, node, directory + Load32(base, Load32(base, directory + 4) + 4) + 4);  // as sub_82A23338 does
+  Store32(base, node + 4, 4);
+  Call(ctx, base, sub_8264FFF0, ctx.r1.u32 - 0x100, Load32(base, Load32(base, script)));
+  return true;
+}
+
 bool ShowOpenHit(PPCContext& ctx, uint8_t* base) {
   const uint32_t info = Load32(base, ctx.r3.u32 + 20), db = Load32(base, kSongDb);
   if (!On() || info == 0 || db == 0) return false;
   const uint32_t gem = Call(ctx, base, sub_825FAF10, db, Load32(base, info + 12), ctx.r5.u32);
   if (!Open(base, gem)) return false;
-  base[gem + kGemMask] = 0x1F;
+  base[gem + kGemMask] = !REXCVAR_GET(rb2_open_note_smashers) && Bounce(ctx, base) ? 0 : 0x1F;
   __imp__sub_82A208A8(ctx, base);
   base[gem + kGemMask] = 1;
   return true;
 }
 
 }  // namespace rb2
+
+// GemManager: a gem is hit (r5 which).
+REX_HOOK_RAW(sub_82A0C278) {
+  constexpr uint32_t kManagerReps = 8, kRepSize = 64;
+  const uint32_t before = std::exchange(t_hit_rep, Load32(base, ctx.r3.u32 + kManagerReps) + kRepSize * ctx.r5.u32);
+  __imp__sub_82A0C278(ctx, base);
+  t_hit_rep = before;
+}
 
 // --- The chart ---
 
